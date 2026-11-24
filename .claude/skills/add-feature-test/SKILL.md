@@ -322,7 +322,13 @@ never configured, and no unit test reaches them.
   an OCM cross-check via `GET /clusters/{id}/node_pools` — the cluster object OCM
   returns for `?search=` does not carry node-pool fields. See `verify_disk_size.yml`;
 - every assert has both `fail_msg: "FAIL: …"` and `success_msg: "PASS: …"`;
-- last task of the block increments `features_passed`;
+- last task of the block includes `tasks/features/record_feature_result.yml` with
+  `feature_id` and `status: passed`. The report only counts a feature as passed
+  when it has this record, and the block must not reach it without running an
+  assertion: keep one assertion unconditional, record `status: unverified` on the
+  path with no data source, or use exactly the `when: ocm_available` /
+  `when: not ocm_available` pair above. `tests/test_feature_verification_status.py`
+  accepts only those shapes;
 - `rescue:` includes `tasks/verify_feature_rescue.yml` with `feature_id` and
   `fail_detail` — never hand-roll the fail/warn accounting.
 
@@ -439,7 +445,7 @@ AWS money. Report that the dry validation passed and let the user decide.
 - [ ] Template conditional in `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` for `4.22` (and any older version dir you deliberately wired — see Step 3)
 - [ ] `5.0` templates byte-identical to `4.22`
 - [ ] `crd_field_map` entry and `CHECK:` include added, guarded by `requested_features_list`
-- [ ] `tasks/features/verify_<id>.yml` written with block/rescue, input pre-check, CRD + OCM layers, PASS/FAIL messages, `features_passed` increment
+- [ ] `tasks/features/verify_<id>.yml` written with block/rescue, input pre-check, CRD + OCM layers, PASS/FAIL messages, `record_feature_result.yml` with `status: passed` as the last block task
 - [ ] Added to `aws_dependent_features` if it uses boto3, and appends to `aws_lookup_failed_features` wherever it tolerates a failed lookup
 - [ ] `docs/features/<feature>.md` written, linking the upstream PR; rows added to **both** README tables
 - [ ] Tests added: render seam, absent-when-unrequested, version gate, min_version agreement, task-file existence, `crd_field_map` membership

@@ -1318,13 +1318,19 @@ class TestSuiteRunner:
         for index, feat in enumerate(features):
             if not isinstance(feat, dict):
                 continue
-            status = feat.get("status", "passed")
+            # Fail closed on a missing status: a feature entry without a
+            # recorded outcome means no assertion ran, which is exactly the
+            # case a green testcase must not hide.
+            status = feat.get("status", "unverified")
             detail = feat.get("detail", "")
             if status == "failed":
                 outcome = "failed"
                 message = (
                     detail or "Feature was requested but not found in the cluster spec"
                 )
+            elif status == "unverified":
+                outcome = "failed"
+                message = f"UNVERIFIED: {detail or 'no assertion ran for this feature'}"
             elif status == "warned":
                 # A warn means the installed CRD has no field for this feature —
                 # a platform limitation, not our bug. JUnit 'skipped' keeps the

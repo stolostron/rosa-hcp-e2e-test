@@ -25,9 +25,11 @@
         success_msg: "PASS: proxy configured with httpProxy and/or httpsProxy (CRD fallback)"
       when: not ocm_available
 
-    - name: Count this feature as passed
-      ansible.builtin.set_fact:
-        features_passed: "{{ features_passed | int + 1 }}"
+    - name: Record this feature as passed
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+      vars:
+        feature_id: proxy_enabled
+        status: passed
   rescue:
     - name: Record the feature failure
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/verify_feature_rescue.yml"
