@@ -39,6 +39,7 @@ def _make_runner(**kwargs):
 # Suite Loading
 # ================================================================
 
+
 def test_load_valid_suite():
     runner = _make_runner()
     suite = runner.load_test_suite("20-rosa-hcp-provision")
@@ -75,11 +76,11 @@ def test_load_all_suite_files():
 # Listing Suites
 # ================================================================
 
+
 def test_list_test_suites_returns_all():
     runner = _make_runner()
     suites = runner.list_test_suites()
-    assert len(suites) >= 8, \
-        f"Expected at least 8 suites, got {len(suites)}"
+    assert len(suites) >= 8, f"Expected at least 8 suites, got {len(suites)}"
 
 
 def test_list_test_suites_fields():
@@ -103,10 +104,12 @@ def test_list_suites_sorted():
 # Extra Vars
 # ================================================================
 
+
 def test_extra_vars_default_automation_path():
     runner = _make_runner()
-    assert "AUTOMATION_PATH" in runner.extra_vars, \
-        "Runner should set AUTOMATION_PATH by default"
+    assert (
+        "AUTOMATION_PATH" in runner.extra_vars
+    ), "Runner should set AUTOMATION_PATH by default"
     assert runner.extra_vars["AUTOMATION_PATH"] == str(BASE_DIR.absolute())
 
 
@@ -121,12 +124,14 @@ def test_extra_vars_override():
 def test_extra_vars_override_automation_path():
     custom_path = "/custom/path"
     runner = _make_runner(extra_vars={"AUTOMATION_PATH": custom_path})
-    assert runner.extra_vars["AUTOMATION_PATH"] == custom_path, \
-        "Extra vars should be able to override AUTOMATION_PATH"
+    assert (
+        runner.extra_vars["AUTOMATION_PATH"] == custom_path
+    ), "Extra vars should be able to override AUTOMATION_PATH"
 
 
 def test_build_ansible_cmd_complex_list():
     import json
+
     apps = ["audit", "oauth", "general"]
     runner = _make_runner(extra_vars={"log_forward_applications": apps})
     cmd = runner._build_ansible_cmd(Path("playbooks/test.yml"), {})
@@ -135,7 +140,9 @@ def test_build_ansible_cmd_complex_list():
     assert not any(arg.startswith("log_forward_applications=[") for arg in cmd)
 
     # It should be serialized inside a JSON extra_vars blob
-    json_args = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-e" and i + 1 < len(cmd)]
+    json_args = [
+        cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-e" and i + 1 < len(cmd)
+    ]
     parsed_json = {}
     for j_arg in json_args:
         try:
@@ -149,11 +156,14 @@ def test_build_ansible_cmd_complex_list():
 
 def test_build_ansible_cmd_complex_dict():
     import json
+
     tags = {"env": "test", "owner": "ci"}
     runner = _make_runner(extra_vars={"custom_tags": tags})
     cmd = runner._build_ansible_cmd(Path("playbooks/test.yml"), {})
 
-    json_args = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-e" and i + 1 < len(cmd)]
+    json_args = [
+        cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-e" and i + 1 < len(cmd)
+    ]
     parsed_json = {}
     for j_arg in json_args:
         try:
@@ -167,6 +177,7 @@ def test_build_ansible_cmd_complex_dict():
 
 def test_build_ansible_cmd_simple_vars():
     import json
+
     runner = _make_runner(extra_vars={"simple_key": "simple_value"})
     cmd = runner._build_ansible_cmd(Path("playbooks/test.yml"), {})
 
@@ -178,6 +189,7 @@ def test_build_ansible_cmd_simple_vars():
 
 def test_build_ansible_cmd_preserves_spaces_and_types():
     import json
+
     runner = _make_runner(
         extra_vars={"flag": True, "count": 3, "message": "hello world"}
     )
@@ -197,18 +209,23 @@ def test_build_ansible_cmd_preserves_spaces_and_types():
 # Suite Label Extraction
 # ================================================================
 
+
 def test_extract_suite_label_drops_only_the_number_prefix():
     runner = _make_runner()
-    assert runner._extract_suite_label("10-configure-mce-environment") == \
-        "configure-mce-environment"
+    assert (
+        runner._extract_suite_label("10-configure-mce-environment")
+        == "configure-mce-environment"
+    )
 
 
 def test_extract_suite_label_keeps_the_whole_slug():
     runner = _make_runner()
     assert runner._extract_suite_label("20-rosa-hcp-provision") == "rosa-hcp-provision"
     assert runner._extract_suite_label("30-rosa-hcp-delete") == "rosa-hcp-delete"
-    assert runner._extract_suite_label("05-verify-mce-environment") == \
-        "verify-mce-environment"
+    assert (
+        runner._extract_suite_label("05-verify-mce-environment")
+        == "verify-mce-environment"
+    )
 
 
 def test_extract_suite_label_without_a_prefix_is_unchanged():
@@ -219,14 +236,14 @@ def test_extract_suite_label_without_a_prefix_is_unchanged():
 def test_suite_labels_are_unique_across_suites():
     """Each suite must own its latest-<label> report."""
     runner = _make_runner()
-    labels = [runner._extract_suite_label(s["id"])
-              for s in runner.list_test_suites()]
+    labels = [runner._extract_suite_label(s["id"]) for s in runner.list_test_suites()]
     assert len(labels) == len(set(labels)), f"duplicate suite labels: {labels}"
 
 
 # ================================================================
 # Tag Filtering
 # ================================================================
+
 
 def test_tag_filter_rosa():
     runner = _make_runner()
@@ -239,8 +256,9 @@ def test_tag_filter_machinepool():
     runner = _make_runner()
     suites = runner.list_test_suites()
     mp_suites = [s for s in suites if "machinepool" in s.get("tags", [])]
-    assert len(mp_suites) == 2, \
-        f"Expected 2 machinepool-tagged suites, got {len(mp_suites)}"
+    assert (
+        len(mp_suites) == 2
+    ), f"Expected 2 machinepool-tagged suites, got {len(mp_suites)}"
 
 
 def test_tag_filter_no_match():
@@ -253,6 +271,7 @@ def test_tag_filter_no_match():
 # ================================================================
 # Suite Dependencies
 # ================================================================
+
 
 def _suite(suite_id, depends_on=None):
     suite = {"id": suite_id, "name": suite_id, "tags": []}
@@ -285,7 +304,8 @@ def test_depends_on_ignores_dependencies_outside_the_selection():
 def test_dependent_suite_is_skipped_when_dependency_fails(monkeypatch):
     runner = _make_runner()
     monkeypatch.setattr(
-        runner, "list_test_suites",
+        runner,
+        "list_test_suites",
         lambda: [_suite("a"), _suite("b", ["a"]), _suite("c")],
     )
     ran = []
@@ -310,7 +330,9 @@ def test_always_suite_runs_after_dependency_fails(monkeypatch):
     )
     ran = []
     monkeypatch.setattr(
-        runner, "run_test_suite", lambda suite_id: ran.append(suite_id) or suite_id != "a"
+        runner,
+        "run_test_suite",
+        lambda suite_id: ran.append(suite_id) or suite_id != "a",
     )
 
     assert runner.run_all_suites() is False
@@ -378,7 +400,9 @@ def test_skipped_suite_is_reported_as_skipped(monkeypatch):
 
     runner.run_all_suites()
 
-    skipped = [s for s in runner.results["suites"] if s["id"] == "21-verify-feature-flags"]
+    skipped = [
+        s for s in runner.results["suites"] if s["id"] == "21-verify-feature-flags"
+    ]
     assert len(skipped) == 1
     playbooks = skipped[0]["playbooks"]
     assert playbooks and all(p["skipped"] and p["success"] for p in playbooks)
@@ -386,21 +410,29 @@ def test_skipped_suite_is_reported_as_skipped(monkeypatch):
 
     cases = runner._junit_testcases(skipped[0], None)
     assert [c["outcome"] for c in cases] == ["skipped"] * len(playbooks)
-    assert all("dependency failed: 20-rosa-hcp-provision" in c["message"] for c in cases)
+    assert all(
+        "dependency failed: 20-rosa-hcp-provision" in c["message"] for c in cases
+    )
 
 
 def test_run_test_suite_reports_only_its_own_outcome(monkeypatch):
     runner = _make_runner()
     runner.results["failed"] = 1  # an earlier suite failed
     monkeypatch.setattr(
-        runner, "load_test_suite",
+        runner,
+        "load_test_suite",
         lambda suite_id: {"name": "suite", "playbooks": [{"name": "p"}]},
     )
     monkeypatch.setattr(
-        runner, "run_playbook",
+        runner,
+        "run_playbook",
         lambda playbook, suite_name: {
-            "name": "p", "file": "f", "description": "", "test_case_id": "",
-            "success": True, "duration": 0.0,
+            "name": "p",
+            "file": "f",
+            "description": "",
+            "test_case_id": "",
+            "success": True,
+            "duration": 0.0,
         },
     )
     monkeypatch.setattr(runner, "_print_suite_header", lambda *a, **k: None)
@@ -412,6 +444,7 @@ def test_run_test_suite_reports_only_its_own_outcome(monkeypatch):
 # ================================================================
 # Runner Initialization
 # ================================================================
+
 
 def test_runner_ai_agent_disabled():
     runner = _make_runner(ai_agent_enabled=False)
@@ -429,6 +462,7 @@ def test_runner_results_initialized():
 # ================================================================
 # Scenario Stage Execution
 # ================================================================
+
 
 def _scenario(stages, name="test-scenario"):
     return {
@@ -535,6 +569,7 @@ def test_scenario_sets_suite_label():
 # Per-feature JUnit expansion
 # ================================================================
 
+
 def _suite_with_verify(duration=120.0, success=True, **extra):
     """A one-playbook suite result standing in for stage 21."""
     playbook = {
@@ -566,16 +601,19 @@ def _runner_with_results(suites, duration=120.0):
 
 def _parse(xml_text):
     import xml.etree.ElementTree as ET
+
     return ET.fromstring(xml_text)
 
 
 def test_feature_testcases_expands_one_case_per_feature():
     runner = _make_runner()
-    data = _feature_data([
-        {"id": "channel_group", "status": "passed"},
-        {"id": "fips", "status": "warned", "detail": "CRD has no field fips"},
-        {"id": "audit_logging", "status": "failed", "detail": "no destination"},
-    ])
+    data = _feature_data(
+        [
+            {"id": "channel_group", "status": "passed"},
+            {"id": "fips", "status": "warned", "detail": "CRD has no field fips"},
+            {"id": "audit_logging", "status": "failed", "detail": "no destination"},
+        ]
+    )
     cases = runner._feature_testcases(
         {"file": "playbooks/verify_feature_flags.yml"}, data
     )
@@ -585,12 +623,38 @@ def test_feature_testcases_expands_one_case_per_feature():
     assert {c["classname"] for c in cases} == {"FeatureVerification"}
 
 
+def test_feature_testcases_fails_unverified_features():
+    """No recorded result is a failure, not a pass."""
+    runner = _make_runner()
+    data = _feature_data(
+        [
+            {
+                "id": "availability_zones",
+                "status": "unverified",
+                "detail": "no OCM cluster and no ROSANetwork",
+            },
+            # An entry without a status is the same case: the producer never
+            # recorded an outcome, so fail closed.
+            {"id": "channel_group"},
+        ]
+    )
+    cases = runner._feature_testcases(
+        {"file": "playbooks/verify_feature_flags.yml"}, data
+    )
+    assert [c["outcome"] for c in cases] == ["failed", "failed"]
+    assert cases[0]["message"].startswith("UNVERIFIED:")
+    assert cases[1]["message"] == "UNVERIFIED: no assertion ran for this feature"
+
+
 def test_feature_testcases_ignores_other_playbooks():
     runner = _make_runner()
     data = _feature_data([{"id": "fips", "status": "passed"}])
-    assert runner._feature_testcases(
-        {"file": "playbooks/create_rosa_hcp_cluster.yml"}, data
-    ) is None
+    assert (
+        runner._feature_testcases(
+            {"file": "playbooks/create_rosa_hcp_cluster.yml"}, data
+        )
+        is None
+    )
 
 
 def test_feature_testcases_without_artifact_falls_back():
@@ -602,11 +666,13 @@ def test_feature_testcases_without_artifact_falls_back():
 
 def test_junit_expands_features_into_testcases():
     runner = _runner_with_results([_suite_with_verify()])
-    runner.load_feature_verification = lambda: _feature_data([
-        {"id": "domain_prefix", "status": "passed"},
-        {"id": "channel_group", "status": "passed"},
-        {"id": "fips", "status": "warned", "detail": "CRD has no field fips"},
-    ])
+    runner.load_feature_verification = lambda: _feature_data(
+        [
+            {"id": "domain_prefix", "status": "passed"},
+            {"id": "channel_group", "status": "passed"},
+            {"id": "fips", "status": "warned", "detail": "CRD has no field fips"},
+        ]
+    )
     root = _parse(runner._generate_junit_xml())
 
     assert root.get("tests") == "3", "One testcase per feature, not per playbook"
@@ -624,10 +690,12 @@ def test_junit_expands_features_into_testcases():
 
 def test_junit_marks_failed_feature_as_failure():
     runner = _runner_with_results([_suite_with_verify(success=False, error="boom")])
-    runner.load_feature_verification = lambda: _feature_data([
-        {"id": "audit_logging", "status": "failed", "detail": "no destination"},
-        {"id": "fips", "status": "passed"},
-    ])
+    runner.load_feature_verification = lambda: _feature_data(
+        [
+            {"id": "audit_logging", "status": "failed", "detail": "no destination"},
+            {"id": "fips", "status": "passed"},
+        ]
+    )
     root = _parse(runner._generate_junit_xml())
 
     assert root.get("failures") == "1"
@@ -640,9 +708,9 @@ def test_junit_marks_failed_feature_as_failure():
 
 def test_junit_falls_back_when_no_artifact():
     """A playbook that died before writing results keeps its raw error."""
-    runner = _runner_with_results([
-        _suite_with_verify(success=False, error="login failed", output="trace")
-    ])
+    runner = _runner_with_results(
+        [_suite_with_verify(success=False, error="login failed", output="trace")]
+    )
     runner.load_feature_verification = lambda: None
     root = _parse(runner._generate_junit_xml())
 
@@ -654,25 +722,31 @@ def test_junit_falls_back_when_no_artifact():
 
 def test_junit_suite_and_root_totals_agree():
     """Root totals must equal the sum over suites once features are expanded."""
-    runner = _runner_with_results([
-        _suite_with_verify(),
-        {
-            "name": "CAPA Cluster Provisioning",
-            "start_time": "2026-10-05T16:34:36",
-            "duration": 1060.5,
-            "playbooks": [{
-                "name": "Create CAPA Cluster",
-                "file": "playbooks/create_rosa_hcp_cluster.yml",
-                "description": "Provisions a cluster",
-                "success": True,
+    runner = _runner_with_results(
+        [
+            _suite_with_verify(),
+            {
+                "name": "CAPA Cluster Provisioning",
+                "start_time": "2026-10-05T16:34:36",
                 "duration": 1060.5,
-            }],
-        },
-    ])
-    runner.load_feature_verification = lambda: _feature_data([
-        {"id": "a", "status": "passed"},
-        {"id": "b", "status": "failed", "detail": "x"},
-    ])
+                "playbooks": [
+                    {
+                        "name": "Create CAPA Cluster",
+                        "file": "playbooks/create_rosa_hcp_cluster.yml",
+                        "description": "Provisions a cluster",
+                        "success": True,
+                        "duration": 1060.5,
+                    }
+                ],
+            },
+        ]
+    )
+    runner.load_feature_verification = lambda: _feature_data(
+        [
+            {"id": "a", "status": "passed"},
+            {"id": "b", "status": "failed", "detail": "x"},
+        ]
+    )
     root = _parse(runner._generate_junit_xml())
 
     suites = list(root.iter("testsuite"))
@@ -702,14 +776,27 @@ def test_load_feature_verification_rejects_stale_artifact(tmp_path):
 # version_overrides build pinning
 # ================================================================
 
+
 def _validate_only(version):
     """Run the CLI in --validate-only (offline, no ansible) and return stdout."""
     import subprocess
+
     result = subprocess.run(
-        [str(BASE_DIR / "run-test-suite.py"), "--scenario", "day1-basic",
-         "--stages", "21", "--validate-only",
-         "-e", f"openshift_version={version}", "-e", "name_prefix=tf1"],
-        capture_output=True, text=True, cwd=BASE_DIR,
+        [
+            str(BASE_DIR / "run-test-suite.py"),
+            "--scenario",
+            "day1-basic",
+            "--stages",
+            "21",
+            "--validate-only",
+            "-e",
+            f"openshift_version={version}",
+            "-e",
+            "name_prefix=tf1",
+        ],
+        capture_output=True,
+        text=True,
+        cwd=BASE_DIR,
     )
     # Without this, a crashed script returns empty stdout and every negative
     # assertion ("pins OpenShift" not in out) passes vacuously.
@@ -724,10 +811,13 @@ def _registry_pin(family="5.0"):
     registry edit should not break two tests.
     """
     import yaml
+
     registry = yaml.safe_load(
         (BASE_DIR / "templates" / "schemas" / "feature-registry.yml").read_text()
     )
-    return registry["scenario_defaults"]["version_overrides"][family]["openshift_version"]
+    return registry["scenario_defaults"]["version_overrides"][family][
+        "openshift_version"
+    ]
 
 
 def test_bare_five_zero_is_pinned_to_the_ec_build():
@@ -759,9 +849,17 @@ def test_unpinned_family_passes_through():
 def _validate_scenario(scenario, prefix="tf1", extra=()):
     """--validate-only for an arbitrary scenario; returns stdout."""
     import subprocess
-    cmd = [str(BASE_DIR / "run-test-suite.py"), "--scenario", scenario,
-           "--validate-only", "-e", "openshift_version=5.0",
-           "-e", f"name_prefix={prefix}"]
+
+    cmd = [
+        str(BASE_DIR / "run-test-suite.py"),
+        "--scenario",
+        scenario,
+        "--validate-only",
+        "-e",
+        "openshift_version=5.0",
+        "-e",
+        f"name_prefix={prefix}",
+    ]
     for pair in extra:
         cmd += ["-e", pair]
     result = subprocess.run(cmd, capture_output=True, text=True, cwd=BASE_DIR)
@@ -784,8 +882,9 @@ def test_pool_name_is_scoped_to_the_name_prefix():
 
 def test_explicit_pool_name_is_not_overridden():
     """Deriving a default must not clobber a caller who named the pool."""
-    out = _validate_scenario("day2-machinepool", prefix="mp1",
-                             extra=["pool_name=custom-pool"])
+    out = _validate_scenario(
+        "day2-machinepool", prefix="mp1", extra=["pool_name=custom-pool"]
+    )
     assert "pool_name=custom-pool" in out
     assert "pool_name=mp1-mp" not in out
 
@@ -797,14 +896,18 @@ def test_derived_pool_name_fits_the_fifteen_char_limit():
     4-char prefixes in use leave plenty of room.
     """
     out = _validate_scenario("day2-machinepool", prefix="mp1")
-    pool = [ln.split("pool_name=")[1].strip()
-            for ln in out.splitlines() if "pool_name=" in ln][0]
+    pool = [
+        ln.split("pool_name=")[1].strip()
+        for ln in out.splitlines()
+        if "pool_name=" in ln
+    ][0]
     assert len(pool) <= 15, f"{pool!r} is {len(pool)} chars"
 
 
 def test_registry_pins_both_version_and_channel_for_five_zero():
     """Guard the registry entry itself, not just the runner behaviour."""
     import yaml
+
     registry = yaml.safe_load(
         (BASE_DIR / "templates" / "schemas" / "feature-registry.yml").read_text()
     )
@@ -820,6 +923,7 @@ def test_registry_pins_both_version_and_channel_for_five_zero():
 # ================================================================
 # Degraded (OCM-less) verification
 # ================================================================
+
 
 def _degraded_data(features, degraded=True):
     return {
@@ -841,7 +945,7 @@ def test_degraded_run_adds_a_reachability_testcase(monkeypatch):
         {"file": "playbooks/verify_feature_flags.yml"},
         _degraded_data([{"id": "fips", "status": "passed"}]),
     )
-    assert [c["name"] for c in cases] == ["ocm_reachability", "fips"]
+    assert [c["name"] for c in cases] == ["verification_degraded", "fips"]
     assert cases[0]["outcome"] == "skipped", "Local runs stay usable offline"
     assert "OCM API unreachable" in cases[0]["message"]
 
@@ -869,13 +973,16 @@ def test_healthy_run_adds_no_reachability_testcase(monkeypatch):
 def test_degraded_junit_counts_the_failure(monkeypatch):
     monkeypatch.setenv("CI", "true")
     runner = _runner_with_results([_suite_with_verify()])
-    runner.load_feature_verification = lambda: _degraded_data([
-        {"id": "a", "status": "passed"}, {"id": "b", "status": "passed"},
-    ])
+    runner.load_feature_verification = lambda: _degraded_data(
+        [
+            {"id": "a", "status": "passed"},
+            {"id": "b", "status": "passed"},
+        ]
+    )
     root = _parse(runner._generate_junit_xml())
     assert root.get("tests") == "3"
     assert root.get("failures") == "1"
-    assert root.find(".//testcase[@name='ocm_reachability']/failure") is not None
+    assert root.find(".//testcase[@name='verification_degraded']/failure") is not None
 
 
 def test_artifact_without_environment_key_is_safe():
@@ -914,9 +1021,13 @@ def test_degraded_string_false_is_not_treated_as_degraded(monkeypatch):
     """Guards against a jinja2_native change turning the bool into "False"."""
     monkeypatch.setenv("CI", "true")
     runner = _make_runner()
-    data = {"features": [{"id": "a", "status": "passed"}],
-            "environment": {"degraded": "False"}}
-    cases = runner._feature_testcases({"file": "playbooks/verify_feature_flags.yml"}, data)
+    data = {
+        "features": [{"id": "a", "status": "passed"}],
+        "environment": {"degraded": "False"},
+    }
+    cases = runner._feature_testcases(
+        {"file": "playbooks/verify_feature_flags.yml"}, data
+    )
     assert [c["name"] for c in cases] == ["a"], "string 'False' must not be truthy here"
 
 
@@ -926,22 +1037,32 @@ def test_features_without_ids_get_distinct_names():
         {"file": "playbooks/verify_feature_flags.yml"},
         _feature_data([{"status": "passed"}, {"status": "passed"}]),
     )
-    assert len({c["name"] for c in cases}) == 2, "duplicate classname+name breaks CI trending"
+    assert (
+        len({c["name"] for c in cases}) == 2
+    ), "duplicate classname+name breaks CI trending"
 
 
 # ================================================================
 # Output preservation and counting consistency
 # ================================================================
 
+
 def test_failed_expansion_keeps_the_ansible_log():
     """Per-feature detail says which feature broke; the log says why."""
-    runner = _runner_with_results([
-        _suite_with_verify(success=False, error="assertion failed",
-                           output="TASK [Assert fips] ***\nfatal: ...full log...")
-    ])
-    runner.load_feature_verification = lambda: _feature_data([
-        {"id": "fips", "status": "failed", "detail": "fips not enabled"},
-    ])
+    runner = _runner_with_results(
+        [
+            _suite_with_verify(
+                success=False,
+                error="assertion failed",
+                output="TASK [Assert fips] ***\nfatal: ...full log...",
+            )
+        ]
+    )
+    runner.load_feature_verification = lambda: _feature_data(
+        [
+            {"id": "fips", "status": "failed", "detail": "fips not enabled"},
+        ]
+    )
     root = _parse(runner._generate_junit_xml())
 
     assert root.find(".//testcase[@name='fips']/failure") is not None
@@ -952,13 +1073,19 @@ def test_failed_expansion_keeps_the_ansible_log():
 
 def test_playbook_failure_outside_feature_results_is_not_green():
     """A failure after the artifact write must not report an all-green suite."""
-    runner = _runner_with_results([
-        _suite_with_verify(success=False, error="died after writing results",
-                           output="trace")
-    ])
-    runner.load_feature_verification = lambda: _feature_data([
-        {"id": "a", "status": "passed"}, {"id": "b", "status": "passed"},
-    ])
+    runner = _runner_with_results(
+        [
+            _suite_with_verify(
+                success=False, error="died after writing results", output="trace"
+            )
+        ]
+    )
+    runner.load_feature_verification = lambda: _feature_data(
+        [
+            {"id": "a", "status": "passed"},
+            {"id": "b", "status": "passed"},
+        ]
+    )
     root = _parse(runner._generate_junit_xml())
 
     assert int(root.get("failures")) == 1, "non-zero exit must surface as a failure"
@@ -969,24 +1096,36 @@ def test_playbook_failure_outside_feature_results_is_not_green():
 
 def test_console_counts_come_from_the_xml_build():
     runner = _runner_with_results([_suite_with_verify()])
-    runner.load_feature_verification = lambda: _feature_data([
-        {"id": "a", "status": "passed"},
-        {"id": "b", "status": "failed", "detail": "x"},
-        {"id": "c", "status": "warned", "detail": "y"},
-    ])
+    runner.load_feature_verification = lambda: _feature_data(
+        [
+            {"id": "a", "status": "passed"},
+            {"id": "b", "status": "failed", "detail": "x"},
+            {"id": "c", "status": "warned", "detail": "y"},
+        ]
+    )
     assert runner.last_junit_counts is None, "no counts before a build"
     root = _parse(runner._generate_junit_xml())
     counts = runner.last_junit_counts
-    assert counts == {"tests": int(root.get("tests")),
-                      "failures": int(root.get("failures")),
-                      "errors": int(root.get("errors")),
-                      "skipped": int(root.get("skipped"))}
+    assert counts == {
+        "tests": int(root.get("tests")),
+        "failures": int(root.get("failures")),
+        "errors": int(root.get("errors")),
+        "skipped": int(root.get("skipped")),
+    }
 
 
 def test_ci_false_is_not_treated_as_ci(monkeypatch):
-    for value, expected in [("true", True), ("1", True), ("yes", True),
-                            ("false", False), ("0", False), ("no", False),
-                            ("", False), ("  ", False), ("TRUE", True)]:
+    for value, expected in [
+        ("true", True),
+        ("1", True),
+        ("yes", True),
+        ("false", False),
+        ("0", False),
+        ("no", False),
+        ("", False),
+        ("  ", False),
+        ("TRUE", True),
+    ]:
         monkeypatch.setenv("CI", value)
         assert _module._in_ci() is expected, f"CI={value!r}"
     monkeypatch.delenv("CI", raising=False)
@@ -1003,27 +1142,75 @@ def test_degraded_is_skipped_when_ci_is_false(monkeypatch):
     assert cases[0]["outcome"] == "skipped", "CI=false must not fail the build"
 
 
+def test_alias_and_group_do_not_request_a_feature_twice():
+    """`private` is private_network's alias, and day1-networking contains it."""
+    import re as _re
+    import sys as _sys
+    import subprocess as _sp
+
+    result = _sp.run(
+        [
+            _sys.executable,
+            str(BASE_DIR / "run-test-suite.py"),
+            "21-verify-feature-flags",
+            "--validate-only",
+            "--feature",
+            "private",
+            "--feature-group",
+            "day1-networking",
+            # day1-networking includes audit_logging, whose missing input is a
+            # warning locally but an error under CI; supply it so the result
+            # does not depend on the CI variable.
+            "-e",
+            "log_forward_s3_bucket=test-bucket",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd=BASE_DIR,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    lines = [l for l in result.stdout.splitlines() if "Features enabled:" in l]
+    assert (
+        lines
+    ), f"runner printed no 'Features enabled' line:\n{result.stdout}{result.stderr}"
+    line = lines[0]
+    enabled = [
+        f.strip()
+        for f in _re.sub(r"\x1b\[[0-9;]*m", "", line)
+        .split("Features enabled:")[1]
+        .split(",")
+    ]
+    assert enabled.count("private_network") == 1, enabled
+    assert "private" not in enabled, "the alias must be resolved, not listed"
+
+
 def test_artifact_archived_once_per_run(tmp_path, monkeypatch):
     """save_results runs once per --format; the archive must not triple."""
     import json as _json
+
     runner = _make_runner()
     runner.results_dir = tmp_path
     runner.results["suites"] = []
     runner.results["duration"] = 1.0
     runner._started_at = 0
     (tmp_path / _module.FEATURE_VERIFICATION_FILE).write_text(
-        _json.dumps({"features": [{"id": "fips", "status": "passed"}]}))
+        _json.dumps({"features": [{"id": "fips", "status": "passed"}]})
+    )
 
     # Count the writes, not the files. The filename carries a %H%M%S timestamp,
     # so three calls inside one second collide on one path and a file count
     # passes even with the guard removed — verified by reverting it.
     writes = []
     real_dump = _module.json.dump
+
     def counting_dump(obj, fp, **kw):
         name = getattr(fp, "name", "")
         if "feature-verification-" in str(name):
             writes.append(name)
         return real_dump(obj, fp, **kw)
+
     monkeypatch.setattr(_module.json, "dump", counting_dump)
 
     for fmt in ("json", "html", "junit"):
@@ -1045,8 +1232,9 @@ def test_save_results_writes_one_junit_file_per_run(tmp_path):
 
     xmls = list(tmp_path.rglob("*.xml"))
     assert xmls == [path], f"expected one JUnit file, found {xmls}"
-    assert not list(tmp_path.glob("latest*.xml")), \
-        "a latest-*.xml copy would be counted twice by Jenkins"
+    assert not list(
+        tmp_path.glob("latest*.xml")
+    ), "a latest-*.xml copy would be counted twice by Jenkins"
 
 
 def test_json_and_html_still_write_a_latest_copy(tmp_path):
@@ -1099,6 +1287,7 @@ def test_total_tests_accumulates_across_suites(monkeypatch):
 # main() exit codes
 # ================================================================
 
+
 def test_main_returns_1_without_a_suite(monkeypatch):
     monkeypatch.setattr(_module.sys, "argv", ["run-test-suite.py"])
     assert _module.main() == 1
@@ -1106,11 +1295,13 @@ def test_main_returns_1_without_a_suite(monkeypatch):
 
 def test_main_returns_0_when_suite_passes(monkeypatch):
     monkeypatch.setattr(
-        _module.sys, "argv",
+        _module.sys,
+        "argv",
         ["run-test-suite.py", "20-rosa-hcp-provision", "--no-save"],
     )
     monkeypatch.setattr(
-        _module.TestSuiteRunner, "run_test_suite",
+        _module.TestSuiteRunner,
+        "run_test_suite",
         lambda self, suite_id: True,
     )
     assert _module.main() == 0
@@ -1118,11 +1309,13 @@ def test_main_returns_0_when_suite_passes(monkeypatch):
 
 def test_main_returns_1_when_suite_fails(monkeypatch):
     monkeypatch.setattr(
-        _module.sys, "argv",
+        _module.sys,
+        "argv",
         ["run-test-suite.py", "20-rosa-hcp-provision", "--no-save"],
     )
     monkeypatch.setattr(
-        _module.TestSuiteRunner, "run_test_suite",
+        _module.TestSuiteRunner,
+        "run_test_suite",
         lambda self, suite_id: False,
     )
     assert _module.main() == 1
@@ -1131,6 +1324,7 @@ def test_main_returns_1_when_suite_fails(monkeypatch):
 # ================================================================
 # Timeout enforcement
 # ================================================================
+
 
 def test_run_playbook_enforces_timeout_while_streaming(monkeypatch):
     class FakeProcess:
@@ -1173,12 +1367,12 @@ def test_run_playbook_enforces_timeout_while_streaming(monkeypatch):
     assert result["success"] is False
     assert "Timeout" in result["error"]
     assert "line one" in result["output"]
-    assert popen_kwargs["start_new_session"] is True, (
-        "the playbook needs its own session so a timeout can kill its workers"
-    )
-    assert killpg_calls == [(FakeProcess.pid, _module.signal.SIGKILL)], (
-        "a timeout must kill the whole process group, not just ansible-playbook"
-    )
+    assert (
+        popen_kwargs["start_new_session"] is True
+    ), "the playbook needs its own session so a timeout can kill its workers"
+    assert killpg_calls == [
+        (FakeProcess.pid, _module.signal.SIGKILL)
+    ], "a timeout must kill the whole process group, not just ansible-playbook"
 
 
 def test_run_playbook_waits_for_the_reader_before_returning(monkeypatch):
@@ -1216,14 +1410,15 @@ def test_run_playbook_waits_for_the_reader_before_returning(monkeypatch):
 
     runner = _make_runner()
     result = runner.run_playbook(
-        {"name": "ok", "file": "playbooks/create_rosa_hcp_cluster.yml", "timeout": 5}, "s"
+        {"name": "ok", "file": "playbooks/create_rosa_hcp_cluster.yml", "timeout": 5},
+        "s",
     )
 
     assert result["success"] is True
     budget = threads[0].joins[0]
-    assert 0 < budget <= 5.0, (
-        "the normal path must wait for the reader only within the playbook deadline"
-    )
+    assert (
+        0 < budget <= 5.0
+    ), "the normal path must wait for the reader only within the playbook deadline"
 
 
 def test_run_playbook_bounds_the_wait_for_a_stuck_reader(monkeypatch, capsys):
@@ -1277,13 +1472,13 @@ def test_run_playbook_bounds_the_wait_for_a_stuck_reader(monkeypatch, capsys):
     )
 
     assert result["success"] is False
-    assert threads[0].joins[0] == 0.2, (
-        "after a timeout the reader gets a fixed grace, not the spent deadline"
-    )
+    assert (
+        threads[0].joins[0] == 0.2
+    ), "after a timeout the reader gets a fixed grace, not the spent deadline"
     assert "still busy after the timeout" in capsys.readouterr().out
-    assert _module._lingering_threads == [threads[0]], (
-        "the CLI must know about the reader so it can wait for it at exit"
-    )
+    assert _module._lingering_threads == [
+        threads[0]
+    ], "the CLI must know about the reader so it can wait for it at exit"
 
 
 def test_run_playbook_kills_lingering_workers_after_a_successful_leader(monkeypatch):
@@ -1338,9 +1533,9 @@ def test_run_playbook_kills_lingering_workers_after_a_successful_leader(monkeypa
     assert result["success"] is True, "the leader's exit code is the playbook result"
     assert killpg_calls == [(FakeProcess.pid, _module.signal.SIGKILL)]
     assert 0 < threads[0].joins[0] <= 0.1
-    assert 0 < threads[0].joins[1] <= 10, (
-        "after the kill the reader is waited for within the playbook deadline"
-    )
+    assert (
+        0 < threads[0].joins[1] <= 10
+    ), "after the kill the reader is waited for within the playbook deadline"
 
 
 def test_run_playbook_without_timeout_caps_the_drain_wait(monkeypatch, capsys):
@@ -1494,6 +1689,7 @@ def test_run_playbook_keeps_output_from_a_slow_agent_callback(monkeypatch):
 # CLI exit with lingering readers
 # ================================================================
 
+
 class _ExitCalled(Exception):
     pass
 
@@ -1505,6 +1701,7 @@ def _patch_exits(monkeypatch):
         def _raise(code):
             calls.append((kind, code))
             raise _ExitCalled
+
         return _raise
 
     monkeypatch.setattr(_module.sys, "exit", fake_exit("sys.exit"))

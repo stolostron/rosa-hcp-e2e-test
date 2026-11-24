@@ -177,8 +177,10 @@ API server rejects it.
         - ansible.builtin.set_fact:
             aws_lookup_failed_features: "{{ aws_lookup_failed_features | default([]) + ['my_feature'] }}"
 
-    - ansible.builtin.set_fact:
-        features_passed: "{{ features_passed | int + 1 }}"
+    - ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+      vars:
+        feature_id: my_feature
+        status: passed
   rescue:
     - ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/verify_feature_rescue.yml"
       vars:
