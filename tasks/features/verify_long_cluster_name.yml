@@ -14,9 +14,11 @@
         success_msg: >-
           PASS: rosaClusterName length = {{ rcp.spec.rosaClusterName | default('') | length }} chars
 
-    - name: Count this feature as passed
-      ansible.builtin.set_fact:
-        features_passed: "{{ features_passed | int + 1 }}"
+    - name: Record this feature as passed
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+      vars:
+        feature_id: long_cluster_name
+        status: passed
   rescue:
     - name: Fail if long_cluster_name was explicitly requested but cluster name is short
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/verify_feature_rescue.yml"

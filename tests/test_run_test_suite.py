@@ -522,6 +522,27 @@ def test_feature_testcases_expands_one_case_per_feature():
     assert {c["classname"] for c in cases} == {"FeatureVerification"}
 
 
+def test_feature_testcases_fails_unverified_features():
+    """No recorded result is a failure, not a pass."""
+    runner = _make_runner()
+    data = _feature_data([
+        {
+            "id": "availability_zones",
+            "status": "unverified",
+            "detail": "no OCM cluster and no ROSANetwork",
+        },
+        # An entry without a status is the same case: the producer never
+        # recorded an outcome, so fail closed.
+        {"id": "channel_group"},
+    ])
+    cases = runner._feature_testcases(
+        {"file": "playbooks/verify_feature_flags.yml"}, data
+    )
+    assert [c["outcome"] for c in cases] == ["failed", "failed"]
+    assert cases[0]["message"].startswith("UNVERIFIED:")
+    assert cases[1]["message"] == "UNVERIFIED: no assertion ran for this feature"
+
+
 def test_feature_testcases_ignores_other_playbooks():
     runner = _make_runner()
     data = _feature_data([{"id": "fips", "status": "passed"}])

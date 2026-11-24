@@ -13,12 +13,8 @@
     rosa_hcp_namespace: "{{ rosa_hcp_namespace | default('ns-rosa-hcp') }}"
     # Where the machine-readable results land. The runner archives a dated copy.
     feature_verification_dir: "{{ playbook_dir }}/../test-results"
-    features_passed: 0
-    features_failed: 0
-    features_warned: 0
-    results_passed: []
-    results_failed: []
-    results_warned: []
+    feature_statuses: {}
+    feature_details: {}
     crd_field_map:
       no_cni: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "network.networkType" }
       byon: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "subnets" }

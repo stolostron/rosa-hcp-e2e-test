@@ -1,0 +1,29 @@
+---
+# Turn the per-feature status map into ordered result lists.
+#
+# Every requested feature must have an explicit status. A feature the playbook
+# never recorded — its assertions were all skipped, or its check was never
+# included — is `unverified`, not `passed`. That is the difference between
+# "the evidence says the feature is there" and "nothing looked".
+
+- name: Mark requested features with no recorded result as unverified
+  ansible.builtin.set_fact:
+    feature_statuses: "{{ feature_statuses | combine({item: 'unverified'}) }}"
+    feature_details: >-
+      {{ feature_details | combine({item: 'no assertion ran for this feature'}) }}
+  loop: "{{ requested_features_list }}"
+  when: item not in feature_statuses
+
+- name: Group results by status
+  ansible.builtin.set_fact:
+    results_passed: "{{ requested_features_list | select('in', passed_ids) | list }}"
+    results_failed: "{{ requested_features_list | select('in', failed_ids) | list }}"
+    results_warned: "{{ requested_features_list | select('in', warned_ids) | list }}"
+    results_unverified: "{{ requested_features_list | select('in', unverified_ids) | list }}"
+    results_degraded: "{{ requested_features_list | select('in', degraded_ids) | list }}"
+  vars:
+    passed_ids: "{{ feature_statuses | dict2items | selectattr('value', 'equalto', 'passed') | map(attribute='key') | list }}"
+    failed_ids: "{{ feature_statuses | dict2items | selectattr('value', 'equalto', 'failed') | map(attribute='key') | list }}"
+    warned_ids: "{{ feature_statuses | dict2items | selectattr('value', 'equalto', 'warned') | map(attribute='key') | list }}"
+    unverified_ids: "{{ feature_statuses | dict2items | selectattr('value', 'equalto', 'unverified') | map(attribute='key') | list }}"
+    degraded_ids: "{{ feature_statuses | dict2items | selectattr('value', 'equalto', 'degraded') | map(attribute='key') | list }}"
