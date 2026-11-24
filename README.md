@@ -601,8 +601,10 @@ counted twice.
 
 Suite 21 writes `test-results/feature-verification.json` **while the cluster is
 still alive** — after the delete stage its observed values cannot be recovered.
-The file records, for every requested feature, whether it passed, failed, or
-warned, plus the resource specs the checks read.
+The file records, for every requested feature, whether it passed, failed,
+warned, or was unverified (no assertion ran), plus the resource specs the
+checks read. Features that were not requested are not checked and are not
+listed.
 
 Two things consume it:
 
@@ -620,9 +622,10 @@ trend one feature across builds:
 A **warned** feature (the installed CRD has no field for it) maps to `skipped`,
 not `failure` — a platform limitation is not an automation defect, and keeping
 the build green while still surfacing the gap is the distinction you need when
-validating a new OpenShift release. If the playbook dies before writing the
-artifact (login failure, timeout), the runner falls back to the single
-playbook-level testcase carrying the raw error.
+validating a new OpenShift release. An **unverified** feature maps to
+`failure`: no assertion ran, so nothing shows the feature is there. If the
+playbook dies before writing the artifact (login failure, timeout), the runner
+falls back to the single playbook-level testcase carrying the raw error.
 
 ## Contributing
 

@@ -1,12 +1,10 @@
 ---
 # Build verification results summary, generate machine-readable artifacts, and assert final status
 
-- name: Build passed features list
-  ansible.builtin.set_fact:
-    results_passed: >-
-      {{ requested_features_list
-         | difference(results_warned | map('regex_replace', ':.*', '') | list)
-         | difference(results_failed | map('regex_replace', ':.*', '') | list) }}
+- name: Collect per-feature results
+  # Sibling-relative: ansible-lint resolves {{ playbook_dir }} to this file's
+  # directory, so the playbook-relative form fails to load under lint.
+  ansible.builtin.include_tasks: collect_feature_results.yml
 
 - name: Feature verification summary
   ansible.builtin.debug:
@@ -27,7 +25,7 @@
       ───────────────────────────────────────────────────────────────
       PASSED ({{ results_passed | length }}):
       {% for f in results_passed %}
-        ✓ {{ f }}
+        ✓ {{ f }}{{ (': ' ~ feature_details[f]) if feature_details[f] | default('') else '' }}
       {% endfor %}
       {% if results_passed | length == 0 %}
         (none)
@@ -36,14 +34,21 @@
       {% if results_warned | length > 0 %}
       WARNED ({{ results_warned | length }}) — CRD does not support field:
       {% for w in results_warned %}
-        ⚠ {{ w }}
+        ⚠ {{ w }}{{ (': ' ~ feature_details[w]) if feature_details[w] | default('') else '' }}
       {% endfor %}
 
       {% endif %}
       {% if results_failed | length > 0 %}
       FAILED ({{ results_failed | length }}) — requested and CRD supports it, but missing:
       {% for f in results_failed %}
-        ✗ {{ f }}
+        ✗ {{ f }}{{ (': ' ~ feature_details[f]) if feature_details[f] | default('') else '' }}
+      {% endfor %}
+
+      {% endif %}
+      {% if results_unverified | length > 0 %}
+      UNVERIFIED ({{ results_unverified | length }}) — no assertion ran:
+      {% for f in results_unverified %}
+        ? {{ f }}{{ (': ' ~ feature_details[f]) if feature_details[f] | default('') else '' }}
       {% endfor %}
 
       {% endif %}
@@ -76,20 +81,12 @@
     feature_results: >-
       {{ (feature_results | default([])) + [{
            'id': item,
-           'status': ('failed' if item in failed_ids
-                      else ('warned' if item in warned_ids else 'passed')),
-           'detail': ((results_failed | select('search', '^' ~ item ~ ':') | list | first | default(''))
-                      if item in failed_ids
-                      else ((results_warned | select('search', '^' ~ item ~ ':') | list | first | default(''))
-                            if item in warned_ids else ''))
-                     | regex_replace('^[^:]+:\s*', ''),
+           'status': feature_statuses[item],
+           'detail': feature_details[item] | default(''),
            'crd': (crd_field_map[item].crd if item in crd_field_map else ''),
            'field': (crd_field_map[item].field if item in crd_field_map else '')
          }] }}
   loop: "{{ requested_features_list }}"
-  vars:
-    failed_ids: "{{ results_failed | map('regex_replace', ':.*', '') | list }}"
-    warned_ids: "{{ results_warned | map('regex_replace', ':.*', '') | list }}"
 
 # Some checks also look the configured resources up in AWS with boto3, and that
 # side can go unchecked two different ways:
@@ -181,7 +178,7 @@
       # scalar as a string ("4"), but preserves native ints inside a
       # structure, so `jq .totals.failed > 0` works on the artifact.
       totals: "{{ {'requested': requested_features_list | length, 'passed': results_passed | length, 'warned': results_warned | length, 'failed': results_failed |
-        length} }}"
+        length, 'unverified': results_unverified | length} }}"
       features: "{{ feature_results | default([]) }}"
       crd_field_map: "{{ crd_field_map }}"
       resources:
@@ -205,12 +202,24 @@
   ansible.builtin.debug:
     msg: "Feature verification results written to {{ feature_verification_dir }}/feature-verification.json"
 
-- name: Fail if any CRD-supported features are missing from spec
+- name: Fail if any requested feature did not pass
   ansible.builtin.fail:
     msg: >
-      {{ results_failed | length }} requested feature(s) not found in cluster spec:
-      {% for f in results_failed %}{{ f }}; {% endfor %}
+      {{ results_failed | length }} requested feature(s) failed verification:
+      {% for f in results_failed %}{{ f }}{{ (': ' ~ feature_details[f]) if feature_details[f] | default('') else '' }}; {% endfor %}
   when: results_failed | length > 0
+
+# A feature with no recorded result was never actually checked: every
+# assertion was skipped, or the check was not wired in. Treating that as a
+# pass is how a broken verification run looks green.
+- name: Fail if any requested feature could not be verified
+  ansible.builtin.fail:
+    msg: >
+      {{ results_unverified | length }} requested feature(s) had no assertion run:
+      {% for f in results_unverified %}{{ f }}; {% endfor %}
+      Every check must record its result as passed, failed, warned or
+      unverified; silence is not a pass.
+  when: results_unverified | length > 0
 
 # Checked after the feature results so a genuine feature failure reports
 # first — it is the more actionable message of the two.
