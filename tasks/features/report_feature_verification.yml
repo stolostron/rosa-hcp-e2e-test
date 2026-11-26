@@ -91,22 +91,35 @@
     failed_ids: "{{ results_failed | map('regex_replace', ':.*', '') | list }}"
     warned_ids: "{{ results_warned | map('regex_replace', ':.*', '') | list }}"
 
-# Some checks also look the configured resources up in AWS with boto3. Without
-# boto3 those lookups are skipped and only the CRD/OCM side is checked, so the
-# feature would otherwise count as passed with its AWS side never verified.
+# Some checks also look the configured resources up in AWS with boto3, and that
+# side can go unchecked two different ways:
+#
+#   * boto3 is absent -- every AWS lookup is skipped, which the `boto3_check`
+#     probe sees, so the affected features are derived here from one list.
+#   * boto3 is present but a lookup failed (credentials, region, throttling) --
+#     invisible to that probe, so the verify task that tolerated the failure
+#     appends its own id to `aws_lookup_failed_features` instead.
+#
+# Either way the feature counts as passed on its CRD/OCM evidence and the run is
+# marked degraded; a feature whose AWS side was never looked at must not report a
+# clean PASS.
 - name: Find features whose AWS side could not be verified
   ansible.builtin.set_fact:
     aws_unverified_features: >-
-      {{ requested_features_list | intersect(aws_dependent_features)
-         if (boto3_check.rc | default(1)) != 0 else [] }}
+      {{ ((requested_features_list | intersect(aws_dependent_features)
+           if (boto3_check.rc | default(1)) != 0 else [])
+          + (aws_lookup_failed_features | default([]))) | unique | sort }}
   vars:
-    aws_dependent_features: [audit_logging, etcd_kms, byon, private_network]
+    # fips belongs here because verify_fips.yml inspects worker AMIs with boto3 and
+    # guards every AMI assertion on `boto3_fips_check.rc == 0` -- without boto3 it
+    # would otherwise report a clean PASS having never looked at AWS.
+    aws_dependent_features: [audit_logging, etcd_kms, byon, private_network, fips]
 
 - name: Warn about features verified without AWS
   ansible.builtin.debug:
     msg: >-
-      boto3 is not available, so the AWS side of {{ aws_unverified_features | join(', ') }}
-      was not verified (CRD/OCM checks only).
+      The AWS side of {{ aws_unverified_features | join(', ') }} was not verified
+      (CRD/OCM checks only) — boto3 is unavailable or its lookup failed.
   when: aws_unverified_features | length > 0
 
 - name: Prepare sanitized ROSAControlPlane spec for report
@@ -160,7 +173,8 @@
           {{ ([('OCM API unreachable — features were verified against cluster CRDs
           only, without cross-checking the service')
           if not (ocm_available | default(false)) else '']
-          + [('boto3 unavailable — AWS side not verified for: ' ~ (aws_unverified_features | join(', ')))
+          + [('AWS side not verified (boto3 unavailable or lookup failed) for: '
+          ~ (aws_unverified_features | join(', ')))
           if aws_unverified_features | length > 0 else '']) | select | join('; ') }}
         aws_unverified_features: "{{ aws_unverified_features }}"
       # One dict expression, not four scalars: Ansible leaves a templated
