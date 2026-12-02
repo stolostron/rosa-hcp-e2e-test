@@ -369,6 +369,9 @@ class TestSuiteRunner:
                         "description": suite_data.get("description", ""),
                         "tags": suite_data.get("tags", []),
                         "playbook_count": len(suite_data.get("playbooks", [])),
+                        # run_all_suites orders and gates suites on these.
+                        "depends_on": suite_data.get("depends_on", []),
+                        "always": suite_data.get("always", False),
                     }
                 )
         return suites
@@ -734,6 +737,36 @@ class TestSuiteRunner:
         # not make every later suite look failed.
         return all(p["success"] for p in suite_results["playbooks"])
 
+    def _record_skipped_suite(self, suite_id: str, reason: str) -> None:
+        """Record a suite that did not run, so the reports list it as skipped."""
+        suite_data = self.load_test_suite(suite_id) or {}
+        now = datetime.now().isoformat()
+        playbooks = [
+            {
+                "name": playbook.get("name"),
+                "file": playbook.get("file", playbook.get("name")),
+                "description": playbook.get("description", ""),
+                "test_case_id": playbook.get("test_case_id", ""),
+                "success": True,
+                "skipped": True,
+                "skip_reason": reason,
+                "duration": 0,
+            }
+            for playbook in suite_data.get("playbooks", [])
+        ]
+        self.results["suites"].append(
+            {
+                "id": suite_id,
+                "name": suite_data.get("name", suite_id),
+                "start_time": now,
+                "end_time": now,
+                "duration": 0,
+                "playbooks": playbooks,
+            }
+        )
+        self.results["skipped"] += len(playbooks)
+        self.results["total_tests"] += len(playbooks)
+
     def run_scenario(self, scenario: Dict) -> bool:
         """Execute a scenario's stages in order.
 
@@ -842,10 +875,11 @@ class TestSuiteRunner:
             # Cleanup and restore suites are marked `always`: a failed
             # dependency is exactly when they are needed, so they still run.
             if failed_dependencies and not suite.get("always", False):
+                reason = f"dependency failed: {', '.join(failed_dependencies)}"
                 print(
-                    f"\n{Colors.YELLOW}⊘ Skipping {suite['id']} "
-                    f"(dependency failed: {', '.join(failed_dependencies)}){Colors.ENDC}"
+                    f"\n{Colors.YELLOW}⊘ Skipping {suite['id']} ({reason}){Colors.ENDC}"
                 )
+                self._record_skipped_suite(suite["id"], reason)
                 suite_success[suite["id"]] = False
                 all_passed = False
                 continue
@@ -1141,8 +1175,12 @@ class TestSuiteRunner:
 """
 
             for playbook in suite["playbooks"]:
-                status_class = "success" if playbook["success"] else "failed"
-                icon = "✓" if playbook["success"] else "✗"
+                if playbook.get("skipped"):
+                    status_class, icon = "skipped", "⊘"
+                elif playbook["success"]:
+                    status_class, icon = "success", "✓"
+                else:
+                    status_class, icon = "failed", "✗"
 
                 html += f"""
             <div class="playbook {status_class}">
@@ -1342,7 +1380,7 @@ class TestSuiteRunner:
                 if playbook.get("output"):
                     text += f"\nOutput:\n{playbook['output']}"
             elif playbook.get("skipped"):
-                outcome, message, text = "skipped", "", ""
+                outcome, message, text = "skipped", playbook.get("skip_reason", ""), ""
             else:
                 outcome, message, text = "passed", "", ""
 
@@ -1485,6 +1523,10 @@ class TestSuiteRunner:
         print(f"   Total Tests: {self.results['total_tests']}")
         print(f"   {Colors.GREEN}✓ Passed: {self.results['passed']}{Colors.ENDC}")
         print(f"   {Colors.RED}✗ Failed: {self.results['failed']}{Colors.ENDC}")
+        if self.results["skipped"]:
+            print(
+                f"   {Colors.YELLOW}⊘ Skipped: {self.results['skipped']}{Colors.ENDC}"
+            )
         print(
             f"   ⏱️  Total Duration: {self._format_duration(self.results['duration'])}"
         )
