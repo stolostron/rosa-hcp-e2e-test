@@ -329,6 +329,66 @@ def test_suite_runs_when_dependency_is_not_selected(monkeypatch):
     assert ran == ["b"]
 
 
+def test_list_test_suites_carries_dependency_fields():
+    """run_all_suites gates on these; dropping them here disables depends_on."""
+    suites = {s["id"]: s for s in _make_runner().list_test_suites()}
+    delete = suites["30-rosa-hcp-delete"]
+    assert delete["depends_on"] == ["20-rosa-hcp-provision"]
+    assert delete["always"] is True
+    assert suites["21-verify-feature-flags"]["depends_on"] == ["20-rosa-hcp-provision"]
+    assert suites["21-verify-feature-flags"]["always"] is False
+
+
+def test_real_suites_skip_dependents_of_a_failed_provision(monkeypatch):
+    """Uses the suite files on disk, not hand-built dicts, so a field the
+    loader drops shows up here."""
+    runner = _make_runner()
+    ran = []
+    monkeypatch.setattr(
+        runner,
+        "run_test_suite",
+        lambda suite_id: ran.append(suite_id) or suite_id != "20-rosa-hcp-provision",
+    )
+
+    assert runner.run_all_suites() is False
+
+    assert "20-rosa-hcp-provision" in ran
+    for dependent in (
+        "21-verify-feature-flags",
+        "25-rosa-hcp-upgrade-control-plane",
+        "26-rosa-hcp-upgrade-machine-pool",
+        "27-rosa-hcp-add-machinepool",
+        "28-rosa-hcp-delete-machinepool",
+    ):
+        assert dependent not in ran, f"{dependent} must not run without a cluster"
+    assert "30-rosa-hcp-delete" in ran, "cleanup is marked always and must still run"
+
+
+def test_skipped_suite_is_reported_as_skipped(monkeypatch):
+    runner = _make_runner()
+    monkeypatch.setattr(
+        runner,
+        "list_test_suites",
+        lambda: [
+            _suite("20-rosa-hcp-provision"),
+            _suite("21-verify-feature-flags", ["20-rosa-hcp-provision"]),
+        ],
+    )
+    monkeypatch.setattr(runner, "run_test_suite", lambda suite_id: False)
+
+    runner.run_all_suites()
+
+    skipped = [s for s in runner.results["suites"] if s["id"] == "21-verify-feature-flags"]
+    assert len(skipped) == 1
+    playbooks = skipped[0]["playbooks"]
+    assert playbooks and all(p["skipped"] and p["success"] for p in playbooks)
+    assert runner.results["skipped"] == len(playbooks)
+
+    cases = runner._junit_testcases(skipped[0], None)
+    assert [c["outcome"] for c in cases] == ["skipped"] * len(playbooks)
+    assert all("dependency failed: 20-rosa-hcp-provision" in c["message"] for c in cases)
+
+
 def test_run_test_suite_reports_only_its_own_outcome(monkeypatch):
     runner = _make_runner()
     runner.results["failed"] = 1  # an earlier suite failed

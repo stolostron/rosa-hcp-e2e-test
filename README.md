@@ -293,7 +293,9 @@ On `--all` and `--tag` runs, declared dependencies that are part of the same
 selection run first, and a suite is skipped when a dependency selected with it
 failed. A dependency the selection does not include is ignored — `--tag full`
 still provisions without adding `10-configure-mce-environment`, which it did
-not select. Single-suite runs are not affected.
+not select. Single-suite runs are not affected. A skipped suite's playbooks
+are reported as skipped in the JSON, HTML and JUnit reports, with the failed
+dependency as the reason.
 
 Cleanup and restore suites are marked `always` and still run when their
 dependency failed, so partially created resources are deleted and hub settings
