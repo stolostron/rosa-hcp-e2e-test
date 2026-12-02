@@ -12,7 +12,10 @@ Validates runner functionality without executing playbooks:
 
 import importlib.util
 import threading
+import time
 from pathlib import Path
+
+import pytest
 
 BASE_DIR = Path(__file__).parent.parent
 
@@ -1199,8 +1202,9 @@ def test_run_playbook_bounds_the_wait_for_a_stuck_reader(monkeypatch, capsys):
 
     monkeypatch.setattr(_module.threading, "Thread", fake_thread)
     monkeypatch.setattr(_module.subprocess, "Popen", lambda *a, **k: FakeProcess())
-    monkeypatch.setattr(_module, "READER_JOIN_TIMEOUT", 0.1)
+    monkeypatch.setattr(_module, "READER_STOP_GRACE", 0.2)
     monkeypatch.setattr(_module.os, "killpg", lambda *args: None)
+    monkeypatch.setattr(_module, "_lingering_threads", [])
 
     runner = _make_runner()
     result = runner.run_playbook(
@@ -1213,9 +1217,13 @@ def test_run_playbook_bounds_the_wait_for_a_stuck_reader(monkeypatch, capsys):
     )
 
     assert result["success"] is False
-    budget = threads[0].joins[0]
-    assert 0 < budget <= 0.1, "the post-timeout wait must be bounded"
+    assert threads[0].joins[0] == 0.2, (
+        "after a timeout the reader gets a fixed grace, not the spent deadline"
+    )
     assert "still busy after the timeout" in capsys.readouterr().out
+    assert _module._lingering_threads == [threads[0]], (
+        "the CLI must know about the reader so it can wait for it at exit"
+    )
 
 
 def test_run_playbook_kills_lingering_workers_after_a_successful_leader(monkeypatch):
@@ -1255,6 +1263,7 @@ def test_run_playbook_kills_lingering_workers_after_a_successful_leader(monkeypa
     monkeypatch.setattr(_module.subprocess, "Popen", lambda *a, **k: FakeProcess())
     monkeypatch.setattr(_module.os, "killpg", lambda *args: killpg_calls.append(args))
     monkeypatch.setattr(_module, "READER_JOIN_TIMEOUT", 0.1)
+    monkeypatch.setattr(_module, "_lingering_threads", [])
 
     runner = _make_runner()
     result = runner.run_playbook(
@@ -1269,7 +1278,219 @@ def test_run_playbook_kills_lingering_workers_after_a_successful_leader(monkeypa
     assert result["success"] is True, "the leader's exit code is the playbook result"
     assert killpg_calls == [(FakeProcess.pid, _module.signal.SIGKILL)]
     assert 0 < threads[0].joins[0] <= 0.1
-    assert threads[0].joins[1] <= 5.0, "the second wait is bounded too"
+    assert 0 < threads[0].joins[1] <= 10, (
+        "after the kill the reader is waited for within the playbook deadline"
+    )
+
+
+def test_run_playbook_without_timeout_caps_the_drain_wait(monkeypatch, capsys):
+    """Without a deadline a busy reader is waited for up to READER_DRAIN_TIMEOUT,
+    so a hung agent callback cannot hold a CI stage forever."""
+
+    class FakeProcess:
+        pid = 334
+        stdout = iter([])
+
+        def wait(self, timeout=None):
+            return 0
+
+    class HungThread:
+        def __init__(self, *args, **kwargs):
+            self.joins = []
+
+        def start(self):
+            pass
+
+        def join(self, timeout=None):
+            self.joins.append(timeout)
+
+        def is_alive(self):
+            return True
+
+    threads = []
+
+    def fake_thread(*args, **kwargs):
+        thread = HungThread()
+        threads.append(thread)
+        return thread
+
+    monkeypatch.setattr(_module.threading, "Thread", fake_thread)
+    monkeypatch.setattr(_module.subprocess, "Popen", lambda *a, **k: FakeProcess())
+    monkeypatch.setattr(_module.os, "killpg", lambda *args: None)
+    monkeypatch.setattr(_module, "_lingering_threads", [])
+
+    runner = _make_runner()
+    result = runner.run_playbook(
+        {"name": "no-timeout", "file": "playbooks/create_rosa_hcp_cluster.yml"}, "s"
+    )
+
+    assert result["success"] is True
+    assert threads[0].joins == [
+        _module.READER_JOIN_TIMEOUT,
+        _module.READER_DRAIN_TIMEOUT,
+    ]
+    assert _module._lingering_threads == [threads[0]]
+    assert "output may be incomplete" in capsys.readouterr().out
+
+
+def test_run_playbook_tracks_a_sidecar_still_in_a_callback(monkeypatch):
+    """The sidecar's agent callbacks print too, so a busy sidecar must be
+    waited for at exit like the reader."""
+
+    class FakeProcess:
+        pid = 336
+        stdout = iter([])
+
+        def wait(self, timeout=None):
+            return 0
+
+    class FakeThread:
+        def __init__(self, target=None, **kwargs):
+            # the sidecar tailer is the first thread run_playbook starts
+            self.busy = getattr(target, "__name__", "") == "_tail_sidecar"
+            self.joins = []
+
+        def start(self):
+            pass
+
+        def join(self, timeout=None):
+            self.joins.append(timeout)
+
+        def is_alive(self):
+            return self.busy
+
+    threads = []
+
+    def fake_thread(*args, **kwargs):
+        thread = FakeThread(*args, **kwargs)
+        threads.append(thread)
+        return thread
+
+    runner = _make_runner()
+    runner.ai_agent_enabled = True
+    runner.monitor_agent = object()
+    runner.extra_vars["cluster_name"] = "c1"
+
+    monkeypatch.setattr(_module.threading, "Thread", fake_thread)
+    monkeypatch.setattr(_module.subprocess, "Popen", lambda *a, **k: FakeProcess())
+    monkeypatch.setattr(_module, "_lingering_threads", [])
+
+    result = runner.run_playbook(
+        {"name": "delete-cluster", "file": "playbooks/delete_rosa_hcp_cluster.yml"},
+        "s",
+    )
+
+    sidecar = next(t for t in threads if t.busy)
+    assert result["success"] is True
+    assert sidecar.joins == [_module.READER_STOP_GRACE]
+    assert _module._lingering_threads == [sidecar]
+
+
+def test_run_playbook_keeps_output_from_a_slow_agent_callback(monkeypatch):
+    """Regression for capi_tests #390: an agent callback that outlasts the
+    EOF wait must not cut the playbook's output short or run on past it."""
+
+    lines = ["TASK [first]\n", "TASK [second]\n", "PLAY RECAP\n"]
+
+    class FakeProcess:
+        pid = 335
+
+        def __init__(self):
+            self.stdout = iter(lines)
+
+        def wait(self, timeout=None):
+            return 0  # the leader exits while the reader is still busy
+
+    class SlowAgent:
+        def __init__(self):
+            self.lines = []
+
+        def process_line(self, line):
+            if not self.lines:
+                time.sleep(0.3)  # remediation callback
+            self.lines.append(line)
+
+    agent = SlowAgent()
+    runner = _make_runner()
+    runner.ai_agent_enabled = True
+    runner.monitor_agent = agent
+
+    monkeypatch.setattr(_module.subprocess, "Popen", lambda *a, **k: FakeProcess())
+    monkeypatch.setattr(_module.os, "killpg", lambda *args: None)
+    monkeypatch.setattr(_module, "READER_JOIN_TIMEOUT", 0.05)
+    monkeypatch.setattr(_module, "_lingering_threads", [])
+
+    result = runner.run_playbook(
+        {"name": "slow-callback", "file": "playbooks/create_rosa_hcp_cluster.yml"}, "s"
+    )
+
+    assert result["success"] is True
+    assert result["output"] == "".join(lines), "the output must not be truncated"
+    assert agent.lines == lines, "every line reaches the agent before the result"
+    assert _module._lingering_threads == []
+
+
+# ================================================================
+# CLI exit with lingering readers
+# ================================================================
+
+class _ExitCalled(Exception):
+    pass
+
+
+def _patch_exits(monkeypatch):
+    calls = []
+
+    def fake_exit(kind):
+        def _raise(code):
+            calls.append((kind, code))
+            raise _ExitCalled
+        return _raise
+
+    monkeypatch.setattr(_module.sys, "exit", fake_exit("sys.exit"))
+    monkeypatch.setattr(_module.os, "_exit", fake_exit("os._exit"))
+    return calls
+
+
+def test_exit_finalises_normally_without_lingering_threads(monkeypatch):
+    calls = _patch_exits(monkeypatch)
+    monkeypatch.setattr(_module, "_lingering_threads", [])
+
+    with pytest.raises(_ExitCalled):
+        _module._exit_cli(0)
+
+    assert calls == [("sys.exit", 0)]
+
+
+def test_exit_waits_for_a_reader_that_finishes(monkeypatch):
+    calls = _patch_exits(monkeypatch)
+    reader = threading.Thread(target=time.sleep, args=(0.1,), daemon=True)
+    reader.start()
+    monkeypatch.setattr(_module, "_lingering_threads", [reader])
+
+    with pytest.raises(_ExitCalled):
+        _module._exit_cli(0)
+
+    assert not reader.is_alive()
+    assert calls == [("sys.exit", 0)]
+
+
+def test_exit_skips_finalisation_for_a_reader_still_running(monkeypatch, capsys):
+    calls = _patch_exits(monkeypatch)
+    release = threading.Event()
+    reader = threading.Thread(target=release.wait, daemon=True)
+    reader.start()
+    monkeypatch.setattr(_module, "_lingering_threads", [reader])
+    monkeypatch.setattr(_module, "LINGERING_THREAD_EXIT_TIMEOUT", 0.05)
+
+    try:
+        with pytest.raises(_ExitCalled):
+            _module._exit_cli(1)
+    finally:
+        release.set()
+
+    assert calls == [("os._exit", 1)], "the exit code must survive the hard exit"
+    assert "still busy at exit" in capsys.readouterr().out
 
 
 def test_reader_rechecks_stop_after_waiting_for_the_agent_lock(monkeypatch):
