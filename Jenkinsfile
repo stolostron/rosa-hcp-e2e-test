@@ -184,7 +184,8 @@ pipeline {
                                   -e OCP_HUB_API_URL="${OCP_HUB_API_URL}" \
                                   -e OCP_HUB_CLUSTER_USER="${OCP_HUB_CLUSTER_USER}" \
                                   -e MCE_NAMESPACE="${MCE_NAMESPACE}" \
-                                  -e AWS_ACCOUNT_ID="${AWS_ACCOUNT_ID}"
+                                  -e AWS_ACCOUNT_ID="${AWS_ACCOUNT_ID}" \
+                                  -e rosa_hcp_namespace="${ROSA_HCP_NAMESPACE}"
                             '''
                         }
                         // Archive results from both old and new test systems, including AI agent logs
