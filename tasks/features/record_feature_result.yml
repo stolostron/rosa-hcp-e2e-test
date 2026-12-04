@@ -1,0 +1,20 @@
+---
+# Record the outcome of one feature check.
+#
+# A check records `passed` only after its assertions ran and none failed, so a
+# feature that never reached an assertion has no status at all: the report
+# turns that into `unverified`, which fails the run.
+#
+# Inputs:
+#   feature_id - registry id of the feature (e.g. domain_prefix)
+#   status     - passed | failed | warned | unverified | degraded
+#   detail     - human-readable reason; empty for a plain pass
+
+- name: Record feature result for {{ feature_id }}
+  ansible.builtin.set_fact:
+    feature_statuses: "{{ feature_statuses | combine({feature_id: status}) }}"
+    feature_details: "{{ feature_details | combine({feature_id: detail | default('')}) }}"
+
+- name: Show feature result for {{ feature_id }}
+  ansible.builtin.debug:
+    msg: "{{ status | upper }}: {{ feature_id }}{{ (': ' ~ detail) if detail | default('') else '' }}"

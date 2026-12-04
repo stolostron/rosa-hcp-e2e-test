@@ -15,43 +15,59 @@
         crd_field_check: {stdout: "unknown", rc: 0, skipped: true}
       when: feature_id not in (crd_field_map | default({}))
 
-    - block:
-        - debug:
+    - name: Handle failed CRD schema check
+      block:
+        - name: Report CRD schema check failure
+          ansible.builtin.debug:
             msg: "FAIL: {{ feature_id }} — CRD schema check failed (oc/jq error, rc={{ crd_field_check.rc | default('?') }}), treating as FAIL not WARN"
-        - set_fact:
-            features_failed: "{{ features_failed | int + 1 }}"
-            results_failed: "{{ results_failed + [feature_id + ': CRD schema check failed (oc error) — ' + fail_detail] }}"
+        - name: Record feature result for {{ feature_id }}
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+          vars:
+            status: failed
+            detail: "CRD schema check failed (oc error) — {{ fail_detail }}"
       when:
         - feature_id in (crd_field_map | default({}))
         - crd_field_check.rc | default(0) | int != 0
 
-    - block:
-        - debug:
+    - name: Handle missing CRD field
+      block:
+        - name: Report missing CRD field
+          ansible.builtin.debug:
             msg: "WARN: {{ feature_id }} was requested but CRD does not have field '{{ crd_field_map[feature_id].field }}' — platform limitation"
-        - set_fact:
-            features_warned: "{{ features_warned | int + 1 }}"
-            results_warned: "{{ results_warned + [feature_id + ': CRD does not have field ' + crd_field_map[feature_id].field] }}"
+        - name: Record feature result for {{ feature_id }}
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+          vars:
+            status: warned
+            detail: "CRD does not have field {{ crd_field_map[feature_id].field }}"
       when:
         - feature_id in (crd_field_map | default({}))
         - crd_field_check.rc | default(0) | int == 0
         - (crd_field_check.stdout | default('')) == ""
 
-    - block:
-        - debug:
+    - name: Handle feature failure
+      block:
+        - name: Report feature failure with CRD support
+          ansible.builtin.debug:
             msg: "FAIL: {{ feature_id }} was requested, CRD supports it, but {{ fail_detail }}"
-        - set_fact:
-            features_failed: "{{ features_failed | int + 1 }}"
-            results_failed: "{{ results_failed + [feature_id + ': ' + fail_detail] }}"
+        - name: Record feature result for {{ feature_id }}
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+          vars:
+            status: failed
+            detail: "{{ fail_detail }}"
       when:
         - feature_id in (crd_field_map | default({}))
         - crd_field_check.rc | default(0) | int == 0
         - (crd_field_check.stdout | default('')) != ""
 
-    - block:
-        - debug:
+    - name: Handle unmapped feature failure
+      block:
+        - name: Report feature failure without CRD mapping
+          ansible.builtin.debug:
             msg: "FAIL: {{ feature_id }} was requested but {{ fail_detail }}"
-        - set_fact:
-            features_failed: "{{ features_failed | int + 1 }}"
-            results_failed: "{{ results_failed + [feature_id + ': ' + fail_detail] }}"
+        - name: Record feature result for {{ feature_id }}
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+          vars:
+            status: failed
+            detail: "{{ fail_detail }}"
       when: feature_id not in (crd_field_map | default({}))
   when: feature_id in requested_features_list
