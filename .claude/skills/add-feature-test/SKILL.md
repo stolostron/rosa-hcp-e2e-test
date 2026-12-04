@@ -122,14 +122,16 @@ A feature flows through four layers. A complete feature test touches all four.
       ▼
   ④ VERIFY                   playbooks/verify_feature_flags.yml     (suite 21)
      crd_field_map entry →   my_feature: {crd: rosacontrolplanes…, field: myCrdField}
-     CHECK include →         when: "'my_feature' in requested_features_list"
+     CHECK include →         when: ["'my_feature' in requested_features_list",
+                                    "'my_feature' not in crd_unsupported_features"]
      the check itself →      tasks/features/verify_my_feature.yml   (block / rescue)
      result →                tasks/features/report_feature_verification.yml
                              → test-results/feature-verification.json → one JUnit case per feature
 ```
 
 Key invariant: **a feature that was not requested means SKIP, never FAIL.** Every
-check is guarded by `when: "'<id>' in requested_features_list"`, and
+check is guarded by `when: "'<id>' in requested_features_list"` (and, if it has a
+`crd_field_map` entry, by `"'<id>' not in crd_unsupported_features"`), and
 `requested_features` is produced by `FeatureManager.resolve_to_extra_vars()`
 (`grep -n 'def resolve_to_extra_vars' feature_manager.py`) from the `--feature` flags.
 
@@ -282,12 +284,14 @@ CRD names in use:
 | ROSAMachinePool  | `rosamachinepools.infrastructure.cluster.x-k8s.io` |
 | ROSANetwork      | `rosanetworks.infrastructure.cluster.x-k8s.io` |
 
-Use a dotted path (`network.networkType`) when the field is nested; the rescue path
-splits on `.` and schema-checks only the first segment.
+Use a dotted path (`network.networkType`) when the field is nested;
+`tasks/features/crd_support.yml` walks the full path through every served version of
+the CRD schema, following `items` for arrays.
 
-This map does double duty: the rescue path uses it to distinguish "CRD does not
-support this field yet" (**WARN**, platform limitation) from "CRD supports it but the
-value is missing" (**FAIL**, real bug), and `setup_feature_verification.yml` derives
+This map does double duty: before any check runs, `crd_support.yml` uses it to find
+requested features whose field the installed CRD does not define, records them as
+**WARN** (platform limitation) and lists them in `crd_unsupported_features` so their
+CHECK is skipped, and `setup_feature_verification.yml` derives
 the list of valid `--feature` values for verification from its keys plus
 `long_cluster_name`. **A feature absent from this map is rejected as unknown by
 suite 21** — unless it is listed in `externally_verified_features`
@@ -301,8 +305,13 @@ registry order:
 ```yaml
     - name: "CHECK: My Feature"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_my_feature.yml"
-      when: "'my_feature' in requested_features_list"
+      when:
+        - "'my_feature' in requested_features_list"
+        - "'my_feature' not in crd_unsupported_features"
 ```
+
+The second guard skips the check when the installed CRD cannot express the feature;
+`crd_support.yml` has already recorded it as WARN.
 
 ### Step 6 — Write the verification task
 
@@ -444,7 +453,7 @@ AWS money. Report that the dry validation passed and let the user decide.
 - [ ] Group and scenario `description:` updated if the feature joined one
 - [ ] Template conditional in `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` for `4.22` (and any older version dir you deliberately wired — see Step 3)
 - [ ] `5.0` templates byte-identical to `4.22`
-- [ ] `crd_field_map` entry and `CHECK:` include added, guarded by `requested_features_list`
+- [ ] `crd_field_map` entry and `CHECK:` include added, guarded by `requested_features_list` and `crd_unsupported_features`
 - [ ] `tasks/features/verify_<id>.yml` written with block/rescue, input pre-check, CRD + OCM layers, PASS/FAIL messages, `record_feature_result.yml` with `status: passed` as the last block task
 - [ ] Added to `aws_dependent_features` if it uses boto3, and appends to `aws_lookup_failed_features` wherever it tolerates a failed lookup
 - [ ] `docs/features/<feature>.md` written, linking the upstream PR; rows added to **both** README tables

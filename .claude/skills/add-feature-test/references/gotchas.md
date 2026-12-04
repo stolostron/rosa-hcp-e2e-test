@@ -25,15 +25,17 @@ is guarded by `'<id>' in requested_features_list`. Do not add an unconditional c
 unless it is a universal invariant — the only current example is
 `verify_long_cluster_name.yml`.
 
-**WARN vs FAIL is decided for you.** `tasks/verify_feature_rescue.yml` queries the
-live CRD schema: field absent → WARN (platform limitation), field present but value
-missing → FAIL (bug), `oc`/`jq` error → FAIL (never silently WARN). This only works
-if the feature is in `crd_field_map`; without an entry every rescue is a flat FAIL.
+**WARN vs FAIL is decided for you.** Before any check runs,
+`tasks/features/crd_support.yml` reads the live CRD schema: if the feature's field is
+absent the feature is recorded as WARN (platform limitation) and its check is skipped.
+A check that runs and fails is always FAIL — `tasks/verify_feature_rescue.yml` never
+downgrades. If a CRD cannot be read, its features are checked as usual. This only
+works if the feature is in `crd_field_map`; without an entry the check always runs.
 Do not reimplement this logic in a check.
 
 **A brand-new upstream field will WARN, not PASS, and that is correct.** The API
-server prunes the unknown key, verification finds nothing, and the rescue path
-classifies it. Say so explicitly in your report and in the feature doc, so nobody
+server prunes the unknown key, so `crd_support.yml` records the feature as WARN
+before its check runs. Say so explicitly in your report and in the feature doc, so nobody
 reads the WARN as a broken test — and so nobody "fixes" it by weakening the check.
 
 **Boolean vs typed features resolve differently.** `resolve_to_extra_vars()` sets
