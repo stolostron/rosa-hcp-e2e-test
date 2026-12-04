@@ -38,6 +38,7 @@
       when: expected_subnets | length > 0
 
     - name: Verify BYON subnets exist in AWS (boto3)
+      tags: [verify_aws]
       ansible.builtin.command:
         argv:
           - python3
@@ -58,6 +59,7 @@
       when: boto3_check.rc == 0
 
     - name: Assert all BYON subnets exist in AWS
+      tags: [verify_aws]
       ansible.builtin.assert:
         that:
           - boto3_byon_subnets_raw.rc == 0

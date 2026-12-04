@@ -33,8 +33,8 @@ instead of deriving passes from "requested minus failed".
 | Result | Meaning |
 |--------|---------|
 | **PASS** | At least one assertion ran and all of them passed |
-| **FAIL** | An assertion ran and failed, and the CRD supports the field |
-| **WARN** | An assertion ran and failed only because the installed CRD lacks the field |
+| **FAIL** | An assertion ran and failed: an AWS-side check failed, the CRD supports the field, or the CRD schema could not be read |
+| **WARN** | A CRD/OCM assertion failed and the installed CRD has no schema for the feature's field |
 | **UNVERIFIED** | No assertion ran for a requested feature — treated as a failure |
 
 A feature with no recorded status is reported as UNVERIFIED and fails the run.
@@ -42,9 +42,26 @@ Checks that can lose all of their data sources must record `unverified`
 explicitly (for example, availability zones when neither OCM nor a
 ROSANetwork is available).
 
-The CRD field check (`tasks/verify_feature_rescue.yml`) queries the live CRD
-schema via `oc get crd` to distinguish between a missing field (platform
-limitation) and an incorrectly applied feature (test failure).
+When a check fails, `tasks/verify_feature_rescue.yml` classifies the failure
+and records the failed task's name and message in the result detail (the last
+stderr line for a failed command, collapsed to one line and truncated to 300
+characters):
+
+- A failed task tagged `verify_aws` (the boto3 lookups and the assertions on
+  their results) is always **FAIL**. The AWS side of a feature does not depend
+  on the CRD schema, so a missing CRD field never excuses it.
+- Otherwise the rescue reads the live CRD schema via `oc get crd` and walks the
+  full field path from `crd_field_map` (for example `network.networkType` is
+  `spec.properties.network.properties.networkType`, following `items` for
+  arrays). A missing field is a platform limitation: **WARN**. A present field
+  means the feature was applied incorrectly: **FAIL**.
+- If `oc` or `jq` fails, the schema is unknown and the result is **FAIL**, not
+  WARN.
+
+Nothing is recorded from the result of a task with `no_log: true`, only its
+name: `no_log` hides output from the log but not from `ansible_failed_result`.
+`tests/test_feature_rescue.py` checks that every task reading boto3 output is
+tagged `verify_aws`.
 
 ## Verified Features
 
@@ -137,7 +154,7 @@ input (e.g., KMS ARN) are passed via `EXTRA_FEATURE_VARS` or `ETCD_KMS_ARN`.
 | File | Purpose |
 |------|---------|
 | `playbooks/verify_feature_flags.yml` | Main verification playbook (18 feature checks) |
-| `tasks/verify_feature_rescue.yml` | CRD field check + PASS/FAIL/WARN/SKIP classification |
+| `tasks/verify_feature_rescue.yml` | Failure classification (AWS / CRD field / schema lookup) and failure detail |
 | `templates/schemas/feature-registry.yml` | Feature definitions, var mappings, groups, dependencies |
 | `templates/schemas/version-compatibility.yml` | Version gating rules |
 | `feature_manager.py` | CLI `--feature` flag resolution to Ansible extra vars |

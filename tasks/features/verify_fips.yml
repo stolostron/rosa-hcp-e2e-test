@@ -24,6 +24,7 @@
       when: not ocm_available
 
     - name: Get worker AMI details via boto3
+      tags: [verify_aws]
       ansible.builtin.command:
         argv:
           - python3
@@ -56,11 +57,13 @@
       no_log: true
 
     - name: Parse FIPS AMI result
+      tags: [verify_aws]
       ansible.builtin.set_fact:
         fips_ami_result: "{{ boto3_fips_check.stdout | default('{\"images\":[]}') | from_json }}"
       when: boto3_fips_check.rc == 0
 
     - name: Assert worker AMIs were found
+      tags: [verify_aws]
       ansible.builtin.assert:
         that:
           - boto3_fips_check.rc == 0
@@ -70,6 +73,7 @@
       when: boto3_fips_check.rc == 0
 
     - name: Check worker AMIs for FIPS marker
+      tags: [verify_aws]
       ansible.builtin.set_fact:
         fips_ami_has_marker: "{{ (item.name | default('') | lower) is search('\\bfips\\b') or (item.description | default('') | lower) is search('\\bfips\\b') }}"
       loop: "{{ fips_ami_result.images }}"
@@ -77,6 +81,7 @@
       when: boto3_fips_check.rc == 0 and fips_ami_result.images | length > 0
 
     - name: Report FIPS AMI marker result
+      tags: [verify_aws]
       ansible.builtin.debug:
         msg: >-
           {{ 'PASS: Worker AMI(s) contain FIPS marker'

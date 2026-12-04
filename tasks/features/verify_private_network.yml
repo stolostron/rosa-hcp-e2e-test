@@ -26,6 +26,7 @@
       when: not ocm_available
 
     - name: Query VPC ID from CloudFormation stack subnets (boto3)
+      tags: [verify_aws]
       ansible.builtin.command:
         argv:
           - python3
@@ -45,6 +46,7 @@
       when: boto3_check.rc == 0
 
     - name: Query VPC ID from cluster-tagged instances (boto3 BYON fallback)
+      tags: [verify_aws]
       ansible.builtin.command:
         argv:
           - python3
@@ -70,6 +72,7 @@
         - boto3_vpc_id_cfn.stdout | default('') | trim is not match('^vpc-')
 
     - name: Set resolved VPC ID
+      tags: [verify_aws]
       ansible.builtin.set_fact:
         aws_vpc_id: >-
           {{ (boto3_vpc_id_cfn.stdout | trim)
@@ -78,12 +81,14 @@
       when: boto3_check.rc == 0
 
     - name: Log VPC resolution result
+      tags: [verify_aws]
       ansible.builtin.debug:
         msg: "{{ 'VPC ID resolved — proceeding with LB check' if (aws_vpc_id | default('')) is match('^vpc-') else 'VPC ID not resolved — skipping deeper AWS checks'
           }}"
       when: boto3_check.rc == 0
 
     - name: Query load balancers in the VPC (boto3)
+      tags: [verify_aws]
       ansible.builtin.command:
         argv:
           - python3
@@ -107,11 +112,13 @@
       when: boto3_check.rc == 0 and (aws_vpc_id | default('')) is match('^vpc-')
 
     - name: Parse NLB response
+      tags: [verify_aws]
       ansible.builtin.set_fact:
         aws_nlbs: "{{ boto3_nlb_raw.stdout | from_json }}"
       when: boto3_check.rc == 0 and boto3_nlb_raw.rc | default(1) == 0
 
     - name: Assert cluster is private (no internet-facing LBs)
+      tags: [verify_aws]
       ansible.builtin.assert:
         that:
           - aws_nlbs | selectattr('Scheme', 'equalto', 'internet-facing') | list | length == 0
