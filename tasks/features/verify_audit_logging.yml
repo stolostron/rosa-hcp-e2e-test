@@ -51,6 +51,7 @@
       when: log_forward_s3_bucket is defined and log_forward_s3_bucket | length > 0
 
     - name: Verify CloudWatch IAM role exists (boto3)
+      tags: [verify_aws]
       ansible.builtin.command:
         argv:
           - python3
@@ -72,6 +73,7 @@
       when: boto3_check.rc == 0 and log_forward_cloudwatch_role_arn is defined and (log_forward_cloudwatch_role_arn | length > 0)
 
     - name: Assert CloudWatch IAM role exists
+      tags: [verify_aws]
       ansible.builtin.assert:
         that:
           - boto3_cw_role_check.rc == 0
@@ -81,6 +83,7 @@
       when: boto3_check.rc == 0 and log_forward_cloudwatch_role_arn is defined and (log_forward_cloudwatch_role_arn | length > 0)
 
     - name: Verify CloudWatch log group exists (boto3)
+      tags: [verify_aws]
       ansible.builtin.command:
         argv:
           - python3
@@ -101,6 +104,7 @@
       when: boto3_check.rc == 0 and log_forward_cloudwatch_log_group is defined and (log_forward_cloudwatch_log_group | length > 0)
 
     - name: Assert CloudWatch log group exists
+      tags: [verify_aws]
       ansible.builtin.assert:
         that:
           - boto3_cw_log_group_check.rc == 0
@@ -110,6 +114,7 @@
       when: boto3_check.rc == 0 and log_forward_cloudwatch_log_group is defined and (log_forward_cloudwatch_log_group | length > 0)
 
     - name: Verify S3 bucket exists (boto3)
+      tags: [verify_aws]
       ansible.builtin.command:
         argv:
           - python3
@@ -138,6 +143,7 @@
       when: boto3_check.rc == 0 and log_forward_s3_bucket is defined and (log_forward_s3_bucket | length > 0)
 
     - name: Assert S3 bucket exists
+      tags: [verify_aws]
       ansible.builtin.assert:
         that:
           - boto3_s3_bucket_check.rc == 0
