@@ -33,8 +33,8 @@ records.
 | Result | Meaning |
 |--------|---------|
 | **PASS** | At least one assertion ran and all of them passed |
-| **FAIL** | An assertion ran and failed, and the CRD supports the field |
-| **WARN** | An assertion ran and failed only because the installed CRD lacks the field |
+| **FAIL** | The check ran and an assertion failed (CRD, OCM or AWS side) |
+| **WARN** | The installed CRD does not define the feature's field, so the feature cannot be applied; the check is not run |
 | **UNVERIFIED** | No assertion ran for a requested feature — treated as a failure |
 
 A feature with no recorded status is reported as UNVERIFIED and fails the run.
@@ -57,9 +57,22 @@ testcase carrying the reasons, which is `<skipped>` locally and a failure in CI;
 in CI the playbook also fails. A warned feature's own testcase stays
 `<skipped>`: the gap is a platform limitation, not a failure of the feature.
 
-The CRD field check (`tasks/verify_feature_rescue.yml`) queries the live CRD
-schema via `oc get crd` to distinguish between a missing field (platform
-limitation) and an incorrectly applied feature (test failure).
+Before any check runs, `tasks/features/crd_support.yml` decides which requested
+features the installed CRDs can express. It reads each CRD in `crd_field_map` once
+via `oc get crd` and walks each feature's full field path through every served
+version (for example `network.networkType` is
+`spec.properties.network.properties.networkType`, following `items` for arrays).
+The API server drops spec fields its CRD does not define, so a feature whose field
+is missing can never be applied: it is recorded as **WARN** and its CHECK is
+skipped by the `'<id>' not in crd_unsupported_features` guard. If a CRD cannot be
+read, its features are checked as usual.
+
+A check that runs and fails is therefore always **FAIL**.
+`tasks/verify_feature_rescue.yml` records it with the failed task's name and
+message (the last stderr line for a failed command, collapsed to one line and
+truncated to 300 characters). Nothing is recorded from the result of a task with
+`no_log: true`, only its name: `no_log` hides output from the log but not from
+`ansible_failed_result`.
 
 ## Verified Features
 
@@ -152,7 +165,8 @@ input (e.g., KMS ARN) are passed via `EXTRA_FEATURE_VARS` or `ETCD_KMS_ARN`.
 | File | Purpose |
 |------|---------|
 | `playbooks/verify_feature_flags.yml` | Main verification playbook (18 feature checks) |
-| `tasks/verify_feature_rescue.yml` | CRD field check + PASS/FAIL/WARN/SKIP classification |
+| `tasks/features/crd_support.yml` | Records features the installed CRDs cannot express as WARN and skips their checks |
+| `tasks/verify_feature_rescue.yml` | Records a failed check as FAIL with the failed task and its message |
 | `templates/schemas/feature-registry.yml` | Feature definitions, var mappings, groups, dependencies |
 | `templates/schemas/version-compatibility.yml` | Version gating rules |
 | `feature_manager.py` | CLI `--feature` flag resolution to Ansible extra vars |

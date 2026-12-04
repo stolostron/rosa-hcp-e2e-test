@@ -184,6 +184,20 @@ def guards_on_membership(when, feature_id):
     return any(str(c).strip() == expected for c in conditions)
 
 
+def guards_on_support(when, feature_id):
+    """Does this `when:` skip the check when the installed CRD cannot express it?
+
+    Matched exactly, like guards_on_membership: crd_support.yml has already
+    recorded such a feature as WARN, and running its check anyway would turn the
+    certain failure into a FAIL.
+    """
+    expected = f"'{feature_id}' not in crd_unsupported_features"
+    if when is None:
+        return False
+    conditions = when if isinstance(when, list) else [when]
+    return any(str(c).strip() == expected for c in conditions)
+
+
 def find_check_task(tasks, task_rel):
     """The task that includes `task_rel`, and the `when:` that guards *it*.
 
@@ -442,7 +456,7 @@ def verify(feature_id, quiet=False):
             "crd_field_map entry exists",
             mapped is not None,
             f"verify_feature_flags.yml crd_field_map has no '{feature_id}' entry "
-            f"-- every rescue for it would be a flat FAIL",
+            f"-- crd_support.yml never checks whether the installed CRD supports it",
         )
         if mapped:
             crd_name, mapped_field = mapped.groups()
@@ -452,15 +466,15 @@ def verify(feature_id, quiet=False):
                 crd_name == CRD_FOR_RESOURCE.get(resource),
                 f"{crd_name} vs {resource}",
             )
-            # The mapped field may name the registry path or one of its parents --
-            # the rescue path schema-checks the first segment, so pointing at a
-            # parent (defaultMachinePoolSpec for .spec.defaultMachinePoolSpec.
-            # autoscaling) is legitimate. What must not pass is a *sibling* under
-            # the same top-level key, which comparing first segments would allow.
+            # Exactly the registry path, not a parent of it: crd_support.yml treats
+            # the feature as supported when the mapped path exists, so mapping
+            # defaultMachinePoolSpec for .spec.defaultMachinePoolSpec.autoscaling
+            # would call a CRD without autoscaling "supported", run the check, and
+            # report a platform limitation as a FAIL.
             rep.check(
                 "step4",
                 "crd_field_map field matches registry k8s_field",
-                crd_field == mapped_field or crd_field.startswith(mapped_field + "."),
+                crd_field == mapped_field,
                 f"{mapped_field} vs {k8s_field}",
             )
 
@@ -481,6 +495,13 @@ def verify(feature_id, quiet=False):
             guards_on_membership(include_when, feature_id),
             f"when={include_when!r}",
         )
+        if mapped:
+            rep.check(
+                "step5",
+                "CHECK is skipped when the CRD does not support the feature",
+                guards_on_support(include_when, feature_id),
+                f"when={include_when!r}",
+            )
 
         # ---- Step 6: the verification task -------------------------------------
         if rep.check("step6", "task file exists", (BASE / task_rel).exists(), task_rel):
