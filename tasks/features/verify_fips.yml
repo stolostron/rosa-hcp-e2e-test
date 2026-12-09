@@ -85,10 +85,21 @@
           CRD/OCM.' }}
       when: boto3_fips_check.rc == 0 and fips_ami_result.images | length > 0
 
+    # The lookup sets failed_when: false, so a failure here is not a FIPS failure --
+    # FIPS is already proven via OCM/CRD above. What is lost is the AWS side, and a
+    # plain PASS would hide that. Recording the id marks the run degraded instead.
     - name: Skip FIPS AMI check (boto3 failed)
-      ansible.builtin.debug:
-        msg: "WARN: boto3 AMI lookup failed — FIPS verified via CRD/OCM only"
       when: boto3_fips_check.rc != 0
+      block:
+        - name: Warn that the FIPS AMI check did not run
+          ansible.builtin.debug:
+            msg: >-
+              WARN: boto3 AMI lookup failed (rc={{ boto3_fips_check.rc }}) —
+              FIPS verified via CRD/OCM only, AWS side NOT checked
+
+        - name: Record that the FIPS AWS side is unverified
+          ansible.builtin.set_fact:
+            aws_lookup_failed_features: "{{ aws_lookup_failed_features | default([]) + ['fips'] }}"
 
     - name: Count this feature as passed
       ansible.builtin.set_fact:

@@ -19,6 +19,12 @@
     results_passed: []
     results_failed: []
     results_warned: []
+    # Features whose boto3 lookup ran but failed (credentials, region, throttling).
+    # Distinct from boto3 being absent: both leave the AWS side unchecked, but only
+    # this one is invisible to the `boto3_check` probe, so each verify task that
+    # tolerates a failed lookup appends its own id here. Folded into
+    # `aws_unverified_features` by tasks/features/report_feature_verification.yml.
+    aws_lookup_failed_features: []
     crd_field_map:
       no_cni: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "network.networkType" }
       byon: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "subnets" }
