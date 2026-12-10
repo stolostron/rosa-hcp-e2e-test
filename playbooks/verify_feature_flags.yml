@@ -102,6 +102,9 @@
 
     - name: "CHECK: Long Cluster Name"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_long_cluster_name.yml"
+      when: >-
+        (rcp.spec.rosaClusterName | default('') | length > 20)
+        or ('long_cluster_name' in requested_features_list)
 
     - name: "CHECK: Disk Volume Size"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_disk_size.yml"
