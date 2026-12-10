@@ -1747,3 +1747,31 @@ class TestSpotMarketOptions:
         assert "verify_spot_market_options.yml" in vff
         assert "'spot_market_options' in requested_features_list" in vff
         assert "spot_market_options: { crd: \"rosamachinepools" in vff
+
+    def test_long_cluster_name_check_is_gated_in_the_caller(self):
+        """The long-name assert fails for every short name, so the caller must run
+        the check only for long names or when long_cluster_name was requested."""
+        root = Path(__file__).parent.parent
+        check = "verify_long_cluster_name.yml"
+
+        def find_include(node):
+            if isinstance(node, dict):
+                if check in str(node.get("ansible.builtin.include_tasks", "")):
+                    return node
+                for value in node.values():
+                    found = find_include(value)
+                    if found is not None:
+                        return found
+            elif isinstance(node, list):
+                for item in node:
+                    found = find_include(item)
+                    if found is not None:
+                        return found
+            return None
+
+        playbook = yaml.safe_load((root / "playbooks" / "verify_feature_flags.yml").read_text())
+        include = find_include(playbook)
+        assert include is not None, "verify_feature_flags.yml does not include the long-name check"
+        when = str(include.get("when", ""))
+        assert "rcp.spec.rosaClusterName | default('') | length > 20" in when
+        assert "'long_cluster_name' in requested_features_list" in when
