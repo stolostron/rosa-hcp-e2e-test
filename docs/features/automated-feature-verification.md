@@ -50,12 +50,14 @@ short, it only logs `SKIP:` and records nothing.
 In JUnit, FAIL and UNVERIFIED are failures and WARN is `<skipped>`.
 
 A run is **degraded** when the environment kept it from verifying everything it
-was asked to: OCM was unreachable, the AWS side of a feature could not be
+was asked to: OCM was unavailable, the AWS side of a feature could not be
 checked, or a requested feature was WARN (the installed CRD cannot express it,
-so nothing about it was verified). A degraded run adds an `ocm_reachability`
-testcase carrying the reasons, which is `<skipped>` locally and a failure in CI;
-in CI the playbook also fails. A warned feature's own testcase stays
-`<skipped>`: the gap is a platform limitation, not a failure of the feature.
+so nothing about it was verified). A degraded run adds a `verification_degraded`
+testcase carrying the reasons; in CI (the `CI` environment variable is set, as
+it is in Jenkins and Prow) that testcase is a failure and the playbook fails,
+otherwise it is `<skipped>`.
+A warned feature's own testcase stays `<skipped>`: the gap is a platform
+limitation, not a failure of the feature.
 
 Before any check runs, `tasks/features/crd_support.yml` decides which requested
 features the installed CRDs can express. It reads each CRD in `crd_field_map` once
@@ -73,6 +75,22 @@ message (the last stderr line for a failed command, collapsed to one line and
 truncated to 300 characters). Nothing is recorded from the result of a task with
 `no_log: true`, only its name: `no_log` hides output from the log but not from
 `ansible_failed_result`.
+
+## OCM lookup and degraded runs
+
+Setup reads the OCM cluster id that CAPA writes to the ROSAControlPlane
+(`status.id`) and fetches `GET /api/clusters_mgmt/v1/clusters/{id}`, so the
+checks always read the cluster this control plane created, never another
+cluster with the same name. The HTTP status is checked before the body is read.
+
+| Outcome | Result |
+|---------|--------|
+| HTTP 200 with the same id | OCM is available; checks cross-check OCM |
+| HTTP 404, a different id, or no `status.id` on the ROSAControlPlane | **The run fails**: the cluster the CRD describes is not in OCM. Usually the credentials in `rosa-creds-secret` point at a different OCM environment (staging vs production) than the one CAPA used |
+| No OCM credentials, SSO unreachable, token exchange failed, or any other HTTP status | OCM is unavailable: checks fall back to the CRD and the run is **degraded**, with the reason recorded |
+
+The artifact records `environment.degraded` and `degraded_reason` (each cause:
+OCM, AWS side, warned features) and lists `warned_features`.
 
 ## Verified Features
 

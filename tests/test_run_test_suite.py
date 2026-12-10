@@ -862,7 +862,7 @@ def test_degraded_run_adds_a_reachability_testcase(monkeypatch):
         {"file": "playbooks/verify_feature_flags.yml"},
         _degraded_data([{"id": "fips", "status": "passed"}]),
     )
-    assert [c["name"] for c in cases] == ["ocm_reachability", "fips"]
+    assert [c["name"] for c in cases] == ["verification_degraded", "fips"]
     assert cases[0]["outcome"] == "skipped", "Local runs stay usable offline"
     assert "OCM API unreachable" in cases[0]["message"]
 
@@ -896,7 +896,7 @@ def test_degraded_junit_counts_the_failure(monkeypatch):
     root = _parse(runner._generate_junit_xml())
     assert root.get("tests") == "3"
     assert root.get("failures") == "1"
-    assert root.find(".//testcase[@name='ocm_reachability']/failure") is not None
+    assert root.find(".//testcase[@name='verification_degraded']/failure") is not None
 
 
 def test_artifact_without_environment_key_is_safe():

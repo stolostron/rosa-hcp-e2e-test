@@ -277,40 +277,84 @@
       'OCM token exchange failed (HTTP ' ~ (ocm_token_result.status | default('none')) ~ ') — credentials may be invalid or expired' }}"
   when: (ocm_client_id | default('') | length > 0) and (sso_health_check.status | default(0) == 200)
 
-- name: Query OCM for cluster details
+# CAPA writes the OCM cluster id to the ROSAControlPlane status. Looking the
+# cluster up by that id, not by name, guarantees the checks read the cluster
+# this control plane created, never another cluster that shares its name.
+- name: Read the OCM cluster id from the ROSAControlPlane
+  ansible.builtin.set_fact:
+    ocm_cluster_id: "{{ (rcp.status | default({})).id | default('') }}"
+
+- name: Query OCM for the cluster by id
   ansible.builtin.uri:
-    url: "{{ ocm_api_url }}/api/clusters_mgmt/v1/clusters?search=name%3D'{{ cluster_name }}'"
+    url: "{{ ocm_api_url }}/api/clusters_mgmt/v1/clusters/{{ ocm_cluster_id | urlencode }}"
     method: GET
     headers:
       Authorization: "Bearer {{ ocm_token_result.json.access_token }}"
       Accept: application/json
-    status_code: 200
+    status_code: [200, 404]
     timeout: 15
   register: ocm_cluster_result
   failed_when: false
   changed_when: false
   no_log: true
-  when: ocm_token_result is defined and ocm_token_result.json is defined and ocm_token_result.json.access_token is defined
+  when:
+    - ocm_cluster_id | length > 0
+    - (ocm_token_result | default({})).json.access_token is defined
+
+# One state per outcome, so "OCM could not be asked" (the run is degraded:
+# checks fall back to the CRD) is never confused with "OCM answered and does
+# not have this cluster" (a failure: the cluster the CRD describes is not
+# what the service is running). The HTTP status is read before the body, so
+# an error body is never parsed as a cluster.
+- name: Classify the OCM lookup
+  ansible.builtin.set_fact:
+    ocm_lookup_state: >-
+      {{ 'no_cluster_id' if ocm_cluster_id | length == 0
+         else 'no_credentials' if ocm_client_id | default('') | length == 0
+         else 'sso_unreachable' if sso_health_check.status | default(0) != 200
+         else 'token_failed' if (ocm_token_result | default({})).json.access_token is not defined
+         else 'found' if (ocm_cluster_result.status | default(0) == 200
+                          and (ocm_cluster_result.json | default({})).id | default('') == ocm_cluster_id)
+         else 'not_found' if ocm_cluster_result.status | default(0) in [200, 404]
+         else 'api_error' }}
 
 - name: Set OCM cluster facts
   ansible.builtin.set_fact:
-    ocm_cluster: "{{ ocm_cluster_result.json['items'] | selectattr('name', 'equalto', cluster_name) | first }}"
-    ocm_available: true
-  when:
-    - ocm_cluster_result is defined
-    - ocm_cluster_result.json is defined
-    - ocm_cluster_result.json['items'] is defined
-    - ocm_cluster_result.json['items'] | selectattr('name', 'equalto', cluster_name) | list | length > 0
+    ocm_available: "{{ ocm_lookup_state == 'found' }}"
+    ocm_cluster: "{{ ocm_cluster_result.json if ocm_lookup_state == 'found' else {} }}"
+    # Why the checks fall back to the CRD; empty when OCM is available.
+    # Recorded as the degraded reason in the artifact and JUnit.
+    ocm_unavailable_reason: >-
+      {{ {'found': '',
+          'no_credentials': 'no OCM credentials in rosa-creds-secret',
+          'sso_unreachable': 'Red Hat SSO unreachable (HTTP ' ~ (sso_health_check.status | default('no response')) ~ ')',
+          'token_failed': 'OCM token exchange failed (HTTP ' ~ (ocm_token_result.status | default('no response')) ~ ')',
+          'api_error': 'OCM API error (HTTP ' ~ (ocm_cluster_result.status | default('no response')) ~ ')'}.get(ocm_lookup_state, '') }}
 
-- name: Set OCM unavailable flag
-  ansible.builtin.set_fact:
-    ocm_available: false
-    ocm_cluster: {}
-  when: ocm_available is not defined
+- name: Fail when the ROSAControlPlane has no OCM cluster id
+  ansible.builtin.fail:
+    msg: >-
+      FAIL: ROSAControlPlane {{ cluster_name }} has no status.id, so the cluster was
+      never registered in OCM. Check the ROSAControlPlane conditions for the
+      provisioning error.
+  when: ocm_lookup_state == 'no_cluster_id'
+
+- name: Fail when OCM does not have the cluster
+  ansible.builtin.fail:
+    msg: >-
+      FAIL: OCM at {{ ocm_api_url }} has no cluster with id {{ ocm_cluster_id }}
+      (HTTP {{ ocm_cluster_result.status }}), which ROSAControlPlane
+      {{ cluster_name }} reports in status.id. Either the cluster was removed from
+      OCM, or the credentials in rosa-creds-secret point at a different OCM
+      environment than the one CAPA used.
+  when: ocm_lookup_state == 'not_found'
 
 - name: Display OCM status
   ansible.builtin.debug:
-    msg: "{{ 'OCM API available — cluster found' if ocm_available else 'OCM API unavailable — falling back to CRD checks for applicable features' }}"
+    msg: >-
+      {{ 'OCM API available — cluster ' ~ ocm_cluster_id ~ ' found'
+         if ocm_available
+         else 'OCM API unavailable (' ~ ocm_unavailable_reason ~ ') — falling back to CRD checks; the run is degraded' }}
 
 - name: Check if boto3 is available for AWS verification
   ansible.builtin.command: python3 -c "import boto3"
