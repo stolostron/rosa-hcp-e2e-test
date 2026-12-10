@@ -52,10 +52,32 @@ import yaml
 FEATURE_VERIFICATION_FILE = "feature-verification.json"
 FEATURE_VERIFICATION_PLAYBOOK = "verify_feature_flags.yml"
 
-# How long to wait for the output reader once the playbook is gone. The reader
-# can be inside a synchronous agent callback that cannot be interrupted, so the
-# wait is bounded; a warning is logged if the reader is still running.
+# How long to wait for the output reader to reach EOF once the playbook leader
+# has exited, before killing the process group in case a worker still holds
+# stdout open.
 READER_JOIN_TIMEOUT = 10
+
+# How long to wait, after that kill, for a reader that is still inside an
+# agent callback, so the playbook's result includes all of its output. The
+# playbook deadline caps it further. Remediations chain retries and sleeps, so
+# this is generous; a callback running past it is treated as hung.
+READER_DRAIN_TIMEOUT = 600
+
+# How long to wait for the reader and the sidecar tailer after the playbook
+# was stopped (timeout or interrupt). The playbook was already killed at its
+# deadline, so this only delays recording the result: the pipe reaches EOF as
+# soon as the reader drains it, and no new agent callback starts.
+READER_STOP_GRACE = 5
+
+# How long the CLI waits at exit, once per run, for output threads that were
+# still running when their playbook was recorded. Past this it leaves without
+# interpreter finalisation: a daemon thread holding the stdout lock during
+# finalisation makes CPython abort, which would fail a run that already passed.
+LINGERING_THREAD_EXIT_TIMEOUT = 60
+
+# Output reader and sidecar threads still running when their playbook's result
+# was recorded. Both can be inside an agent callback, which prints.
+_lingering_threads: List[threading.Thread] = []
 
 # AI Agent Framework (optional - only imported if --ai-agent flag is used)
 try:
@@ -369,6 +391,9 @@ class TestSuiteRunner:
                         "description": suite_data.get("description", ""),
                         "tags": suite_data.get("tags", []),
                         "playbook_count": len(suite_data.get("playbooks", [])),
+                        # run_all_suites orders and gates suites on these.
+                        "depends_on": suite_data.get("depends_on", []),
+                        "always": suite_data.get("always", False),
                     }
                 )
         return suites
@@ -438,10 +463,15 @@ class TestSuiteRunner:
             # its configured timeout.
             deadline = time.monotonic() + timeout if timeout else None
 
-            def _remaining_budget(cap: float) -> float:
+            def _remaining_budget(cap: Optional[float]) -> Optional[float]:
+                """Wait time left before the deadline, capped at `cap`.
+
+                None means no limit: no cap and no deadline.
+                """
                 if deadline is None:
                     return cap
-                return max(0.0, min(cap, deadline - time.monotonic()))
+                left = max(0.0, deadline - time.monotonic())
+                return left if cap is None else min(cap, left)
 
             # Execute playbook with real-time output streaming
             # This prevents Jenkins timeout issues on long-running operations
@@ -557,14 +587,12 @@ class TestSuiteRunner:
             reader_thread.start()
 
             timed_out = False
+            stopped = False
             try:
                 # Enforce the timeout while the reader keeps streaming output.
-                wait_budget = (
-                    None if deadline is None else max(0.0, deadline - time.monotonic())
-                )
-                returncode = process.wait(timeout=wait_budget)
+                returncode = process.wait(timeout=_remaining_budget(None))
             except subprocess.TimeoutExpired:
-                timed_out = True
+                timed_out = stopped = True
                 reader_stop.set()  # do not start callbacks for buffered lines
                 _kill_process_group(process)
                 process.wait()
@@ -572,6 +600,7 @@ class TestSuiteRunner:
             except BaseException:
                 # Ctrl+C must also stop the playbook's workers: it runs in its
                 # own session, so the terminal signal does not reach them.
+                stopped = True
                 reader_stop.set()
                 _kill_process_group(process)
                 process.wait()
@@ -580,20 +609,33 @@ class TestSuiteRunner:
                 # Stop the sidecar tailer first so it stops competing for the
                 # agent lock with the reader's remaining output.
                 sidecar_stop.set()
-                # EOF normally arrives as soon as the playbook exits. If a
-                # worker outlives the leader and keeps stdout open, kill the
-                # group instead of waiting past the deadline.
-                reader_thread.join(timeout=_remaining_budget(READER_JOIN_TIMEOUT))
-                if reader_thread.is_alive() and not timed_out:
-                    _kill_process_group(process)
-                    reader_thread.join(timeout=_remaining_budget(5.0))
+                if stopped:
+                    reader_thread.join(timeout=READER_STOP_GRACE)
+                else:
+                    # EOF normally arrives as soon as the playbook exits.
+                    reader_thread.join(timeout=_remaining_budget(READER_JOIN_TIMEOUT))
+                    if reader_thread.is_alive():
+                        # A worker that outlived the leader may hold stdout
+                        # open; killing the group lets the reader reach EOF.
+                        _kill_process_group(process)
+                        # The reader can also be inside an agent callback.
+                        # Let it finish so this playbook's result has all of
+                        # its output and the callback does not run on into
+                        # the next playbook.
+                        reader_thread.join(
+                            timeout=_remaining_budget(READER_DRAIN_TIMEOUT)
+                        )
                 if reader_thread.is_alive():
+                    _lingering_threads.append(reader_thread)
                     reason = "timeout" if timed_out else "playbook exit"
                     print(
-                        f"{Colors.YELLOW}Output reader still busy after the {reason}{Colors.ENDC}"
+                        f"{Colors.YELLOW}Output reader still busy after the {reason}; "
+                        f"the captured output may be incomplete{Colors.ENDC}"
                     )
                 if sidecar_thread is not None:
-                    sidecar_thread.join(timeout=_remaining_budget(5.0))
+                    sidecar_thread.join(timeout=READER_STOP_GRACE)
+                    if sidecar_thread.is_alive():
+                        _lingering_threads.append(sidecar_thread)
 
             duration = time.time() - start_time
             output = "".join(output_lines)
@@ -734,6 +776,36 @@ class TestSuiteRunner:
         # not make every later suite look failed.
         return all(p["success"] for p in suite_results["playbooks"])
 
+    def _record_skipped_suite(self, suite_id: str, reason: str) -> None:
+        """Record a suite that did not run, so the reports list it as skipped."""
+        suite_data = self.load_test_suite(suite_id) or {}
+        now = datetime.now().isoformat()
+        playbooks = [
+            {
+                "name": playbook.get("name"),
+                "file": playbook.get("file", playbook.get("name")),
+                "description": playbook.get("description", ""),
+                "test_case_id": playbook.get("test_case_id", ""),
+                "success": True,
+                "skipped": True,
+                "skip_reason": reason,
+                "duration": 0,
+            }
+            for playbook in suite_data.get("playbooks", [])
+        ]
+        self.results["suites"].append(
+            {
+                "id": suite_id,
+                "name": suite_data.get("name", suite_id),
+                "start_time": now,
+                "end_time": now,
+                "duration": 0,
+                "playbooks": playbooks,
+            }
+        )
+        self.results["skipped"] += len(playbooks)
+        self.results["total_tests"] += len(playbooks)
+
     def run_scenario(self, scenario: Dict) -> bool:
         """Execute a scenario's stages in order.
 
@@ -842,10 +914,11 @@ class TestSuiteRunner:
             # Cleanup and restore suites are marked `always`: a failed
             # dependency is exactly when they are needed, so they still run.
             if failed_dependencies and not suite.get("always", False):
+                reason = f"dependency failed: {', '.join(failed_dependencies)}"
                 print(
-                    f"\n{Colors.YELLOW}⊘ Skipping {suite['id']} "
-                    f"(dependency failed: {', '.join(failed_dependencies)}){Colors.ENDC}"
+                    f"\n{Colors.YELLOW}⊘ Skipping {suite['id']} ({reason}){Colors.ENDC}"
                 )
+                self._record_skipped_suite(suite["id"], reason)
                 suite_success[suite["id"]] = False
                 all_passed = False
                 continue
@@ -1141,8 +1214,12 @@ class TestSuiteRunner:
 """
 
             for playbook in suite["playbooks"]:
-                status_class = "success" if playbook["success"] else "failed"
-                icon = "✓" if playbook["success"] else "✗"
+                if playbook.get("skipped"):
+                    status_class, icon = "skipped", "⊘"
+                elif playbook["success"]:
+                    status_class, icon = "success", "✓"
+                else:
+                    status_class, icon = "failed", "✗"
 
                 html += f"""
             <div class="playbook {status_class}">
@@ -1342,7 +1419,7 @@ class TestSuiteRunner:
                 if playbook.get("output"):
                     text += f"\nOutput:\n{playbook['output']}"
             elif playbook.get("skipped"):
-                outcome, message, text = "skipped", "", ""
+                outcome, message, text = "skipped", playbook.get("skip_reason", ""), ""
             else:
                 outcome, message, text = "passed", "", ""
 
@@ -1485,6 +1562,10 @@ class TestSuiteRunner:
         print(f"   Total Tests: {self.results['total_tests']}")
         print(f"   {Colors.GREEN}✓ Passed: {self.results['passed']}{Colors.ENDC}")
         print(f"   {Colors.RED}✗ Failed: {self.results['failed']}{Colors.ENDC}")
+        if self.results["skipped"]:
+            print(
+                f"   {Colors.YELLOW}⊘ Skipped: {self.results['skipped']}{Colors.ENDC}"
+            )
         print(
             f"   ⏱️  Total Duration: {self._format_duration(self.results['duration'])}"
         )
@@ -2104,5 +2185,28 @@ Examples:
     return 0 if success else 1
 
 
+def _exit_cli(exit_code: int) -> None:
+    """Exit the CLI, first waiting for output threads that outlived their playbook.
+
+    Normal finalisation is only safe once no daemon reader or sidecar thread
+    can be holding the stdout lock. A thread still running after the wait is
+    abandoned without finalisation (os._exit), keeping the exit code.
+    """
+    deadline = time.monotonic() + LINGERING_THREAD_EXIT_TIMEOUT
+    for thread in _lingering_threads:
+        thread.join(timeout=max(0.0, deadline - time.monotonic()))
+    if any(thread.is_alive() for thread in _lingering_threads):
+        print(
+            f"{Colors.YELLOW}Output thread still busy at exit; "
+            f"leaving without waiting for it{Colors.ENDC}"
+        )
+        try:
+            sys.stdout.flush()
+            sys.stderr.flush()
+        finally:
+            os._exit(exit_code)
+    sys.exit(exit_code)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    _exit_cli(main())

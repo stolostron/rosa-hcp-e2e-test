@@ -124,6 +124,28 @@
         msg: "INFO: boto3 not available — private_network verified via CRD endpointAccess only"
       when: boto3_check.rc != 0
 
+    # boto3 is installed but the internet-facing assert above never ran: either the
+    # VPC id did not resolve (both lookups set failed_when: false) or the NLB query
+    # failed. endpointAccess on the CRD still proves intent, so this is not a
+    # private_network failure -- but the AWS side is unchecked and a plain PASS
+    # would hide that, so the id is recorded and the run is marked degraded.
+    - name: Record that the private_network AWS side is unverified
+      when:
+        - boto3_check.rc == 0
+        - aws_nlbs is not defined
+      block:
+        - name: Warn that the load balancer check did not run
+          ansible.builtin.debug:
+            msg: >-
+              WARN: boto3 load balancer check did not run
+              ({{ 'VPC ID not resolved' if (aws_vpc_id | default('')) is not match('^vpc-')
+                  else 'LB query failed, rc=' ~ (boto3_nlb_raw.rc | default('?')) }}) —
+              private_network verified via CRD endpointAccess only, AWS side NOT checked
+
+        - name: Record the unverified AWS side
+          ansible.builtin.set_fact:
+            aws_lookup_failed_features: "{{ aws_lookup_failed_features | default([]) + ['private_network'] }}"
+
     - name: Count this feature as passed
       ansible.builtin.set_fact:
         features_passed: "{{ features_passed | int + 1 }}"
