@@ -22,19 +22,40 @@ The playbook:
 1. Logs into the hub cluster
 2. Fetches ROSAControlPlane, ROSAMachinePool, and ROSANetwork JSON specs
 3. Runs each feature check against the live spec
-4. Classifies results as PASS, FAIL, WARN (CRD limitation), or SKIP (not requested)
-5. Fails the playbook if any requested, CRD-supported feature is missing
+4. Records one status per requested feature: PASS, FAIL, WARN, or UNVERIFIED
+5. Fails the playbook if any requested feature failed or was never checked
 
 ## Verification Results
 
-Each feature check produces one of four outcomes:
+Each feature check records its own outcome, and the summary reports only those
+records.
 
 | Result | Meaning |
 |--------|---------|
-| **PASS** | Feature field is present with expected value |
-| **FAIL** | Feature was requested, CRD supports the field, but value is missing or wrong |
-| **WARN** | Feature was requested, but the installed CRD version does not have the field |
-| **SKIP** | Feature was not requested (not an error) |
+| **PASS** | At least one assertion ran and all of them passed |
+| **FAIL** | An assertion ran and failed, and the CRD supports the field |
+| **WARN** | An assertion ran and failed only because the installed CRD lacks the field |
+| **UNVERIFIED** | No assertion ran for a requested feature — treated as a failure |
+
+A feature with no recorded status is reported as UNVERIFIED and fails the run.
+Checks that can lose all of their data sources must record `unverified`
+explicitly (for example, availability zones when neither OCM nor a
+ROSANetwork is available).
+
+Features that were not requested are not checked and have no status: they do
+not appear in the summary, the artifact, or JUnit. `long_cluster_name` is the
+one check that always runs; when it was not requested and the cluster name is
+short, it only logs `SKIP:` and records nothing.
+
+In JUnit, FAIL and UNVERIFIED are failures and WARN is `<skipped>`.
+
+A run is **degraded** when the environment kept it from verifying everything it
+was asked to: OCM was unreachable, the AWS side of a feature could not be
+checked, or a requested feature was WARN (the installed CRD cannot express it,
+so nothing about it was verified). A degraded run adds an `ocm_reachability`
+testcase carrying the reasons, which is `<skipped>` locally and a failure in CI;
+in CI the playbook also fails. A warned feature's own testcase stays
+`<skipped>`: the gap is a platform limitation, not a failure of the feature.
 
 The CRD field check (`tasks/verify_feature_rescue.yml`) queries the live CRD
 schema via `oc get crd` to distinguish between a missing field (platform

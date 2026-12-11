@@ -1,12 +1,10 @@
 ---
 # Build verification results summary, generate machine-readable artifacts, and assert final status
 
-- name: Build passed features list
-  ansible.builtin.set_fact:
-    results_passed: >-
-      {{ requested_features_list
-         | difference(results_warned | map('regex_replace', ':.*', '') | list)
-         | difference(results_failed | map('regex_replace', ':.*', '') | list) }}
+- name: Collect per-feature results
+  # Sibling-relative: ansible-lint resolves {{ playbook_dir }} to this file's
+  # directory, so the playbook-relative form fails to load under lint.
+  ansible.builtin.include_tasks: collect_feature_results.yml
 
 - name: Feature verification summary
   ansible.builtin.debug:
@@ -27,7 +25,7 @@
       ───────────────────────────────────────────────────────────────
       PASSED ({{ results_passed | length }}):
       {% for f in results_passed %}
-        ✓ {{ f }}
+        ✓ {{ f }}{{ (': ' ~ feature_details[f]) if feature_details[f] | default('') else '' }}
       {% endfor %}
       {% if results_passed | length == 0 %}
         (none)
@@ -36,14 +34,21 @@
       {% if results_warned | length > 0 %}
       WARNED ({{ results_warned | length }}) — CRD does not support field:
       {% for w in results_warned %}
-        ⚠ {{ w }}
+        ⚠ {{ w }}{{ (': ' ~ feature_details[w]) if feature_details[w] | default('') else '' }}
       {% endfor %}
 
       {% endif %}
       {% if results_failed | length > 0 %}
       FAILED ({{ results_failed | length }}) — requested and CRD supports it, but missing:
       {% for f in results_failed %}
-        ✗ {{ f }}
+        ✗ {{ f }}{{ (': ' ~ feature_details[f]) if feature_details[f] | default('') else '' }}
+      {% endfor %}
+
+      {% endif %}
+      {% if results_unverified | length > 0 %}
+      UNVERIFIED ({{ results_unverified | length }}) — no assertion ran:
+      {% for f in results_unverified %}
+        ? {{ f }}{{ (': ' ~ feature_details[f]) if feature_details[f] | default('') else '' }}
       {% endfor %}
 
       {% endif %}
@@ -51,7 +56,10 @@
 
 - name: Warn about CRD limitations
   ansible.builtin.debug:
-    msg: "{{ results_warned | length }} feature(s) not supported by installed CRD version — platform limitation, not a test failure."
+    msg: >-
+      {{ results_warned | length }} requested feature(s) not supported by the installed
+      CRD version — a platform limitation, not a feature failure, but nothing about
+      them was verified, so the run is degraded (fails in CI, continues locally).
   when: results_warned | length > 0
 
 # ================================================================
@@ -76,20 +84,12 @@
     feature_results: >-
       {{ (feature_results | default([])) + [{
            'id': item,
-           'status': ('failed' if item in failed_ids
-                      else ('warned' if item in warned_ids else 'passed')),
-           'detail': ((results_failed | select('search', '^' ~ item ~ ':') | list | first | default(''))
-                      if item in failed_ids
-                      else ((results_warned | select('search', '^' ~ item ~ ':') | list | first | default(''))
-                            if item in warned_ids else ''))
-                     | regex_replace('^[^:]+:\s*', ''),
+           'status': feature_statuses[item],
+           'detail': feature_details[item] | default(''),
            'crd': (crd_field_map[item].crd if item in crd_field_map else ''),
            'field': (crd_field_map[item].field if item in crd_field_map else '')
          }] }}
   loop: "{{ requested_features_list }}"
-  vars:
-    failed_ids: "{{ results_failed | map('regex_replace', ':.*', '') | list }}"
-    warned_ids: "{{ results_warned | map('regex_replace', ':.*', '') | list }}"
 
 # Some checks also look the configured resources up in AWS with boto3, and that
 # side can go unchecked two different ways:
@@ -121,6 +121,28 @@
       The AWS side of {{ aws_unverified_features | join(', ') }} was not verified
       (CRD/OCM checks only) — boto3 is unavailable or its lookup failed.
   when: aws_unverified_features | length > 0
+
+# A run is degraded when the environment kept it from verifying everything it
+# was asked to: it then proves less than a plain PASS would claim.
+#   - Without OCM only the CRD side of each feature is checked, so the run
+#     proves the operator accepted a value but not that the service applied it.
+#   - Without the AWS side, the resources a feature depends on were never seen.
+#   - A warned feature was requested, but the installed CRD cannot express it,
+#     so nothing about it was verified. It is a platform limitation, not a
+#     failure of the feature (JUnit keeps it as skipped), but the run did not
+#     deliver the coverage it was asked for.
+- name: Decide whether the run is degraded
+  ansible.builtin.set_fact:
+    degraded_reasons: >-
+      {{ ([('OCM API unreachable — features were verified against cluster CRDs only,'
+            ~ ' without cross-checking the service')
+           if not (ocm_available | default(false)) else '']
+          + [('AWS side not verified (boto3 unavailable or lookup failed) for: '
+              ~ (aws_unverified_features | join(', ')))
+             if aws_unverified_features | length > 0 else '']
+          + [('requested but not expressible by the installed CRD, so not verified: '
+              ~ (results_warned | join(', ')))
+             if results_warned | length > 0 else '']) | select | list }}
 
 - name: Prepare sanitized ROSAControlPlane spec for report
   ansible.builtin.set_fact:
@@ -164,24 +186,16 @@
         mce_version: "{{ mce_version | default('unknown') }}"
         capa_image: "{{ capa_image | default('unknown') }}"
         ocm_available: "{{ ocm_available | default(false) }}"
-        # Without OCM only the CRD side of each feature is checked, so the
-        # run proves the operator accepted a value but not that the service
-        # applied it. Recorded explicitly: a half-verified run that reports
-        # a plain PASS is false confidence.
-        degraded: "{{ not (ocm_available | default(false)) or (aws_unverified_features | length > 0) }}"
-        degraded_reason: >-
-          {{ ([('OCM API unreachable — features were verified against cluster CRDs
-          only, without cross-checking the service')
-          if not (ocm_available | default(false)) else '']
-          + [('AWS side not verified (boto3 unavailable or lookup failed) for: '
-          ~ (aws_unverified_features | join(', ')))
-          if aws_unverified_features | length > 0 else '']) | select | join('; ') }}
+        # See "Decide whether the run is degraded" above.
+        degraded: "{{ degraded_reasons | length > 0 }}"
+        degraded_reason: "{{ degraded_reasons | join('; ') }}"
         aws_unverified_features: "{{ aws_unverified_features }}"
+        warned_features: "{{ results_warned }}"
       # One dict expression, not four scalars: Ansible leaves a templated
       # scalar as a string ("4"), but preserves native ints inside a
       # structure, so `jq .totals.failed > 0` works on the artifact.
       totals: "{{ {'requested': requested_features_list | length, 'passed': results_passed | length, 'warned': results_warned | length, 'failed': results_failed |
-        length} }}"
+        length, 'unverified': results_unverified | length} }}"
       features: "{{ feature_results | default([]) }}"
       crd_field_map: "{{ crd_field_map }}"
       resources:
@@ -205,12 +219,24 @@
   ansible.builtin.debug:
     msg: "Feature verification results written to {{ feature_verification_dir }}/feature-verification.json"
 
-- name: Fail if any CRD-supported features are missing from spec
+- name: Fail if any requested feature did not pass
   ansible.builtin.fail:
     msg: >
-      {{ results_failed | length }} requested feature(s) not found in cluster spec:
-      {% for f in results_failed %}{{ f }}; {% endfor %}
+      {{ results_failed | length }} requested feature(s) failed verification:
+      {% for f in results_failed %}{{ f }}{{ (': ' ~ feature_details[f]) if feature_details[f] | default('') else '' }}; {% endfor %}
   when: results_failed | length > 0
+
+# A feature with no recorded result was never actually checked: every
+# assertion was skipped, or the check was not wired in. Treating that as a
+# pass is how a broken verification run looks green.
+- name: Fail if any requested feature could not be verified
+  ansible.builtin.fail:
+    msg: >
+      {{ results_unverified | length }} requested feature(s) had no assertion run:
+      {% for f in results_unverified %}{{ f }}; {% endfor %}
+      Every check must record its result as passed, failed, warned or
+      unverified; silence is not a pass.
+  when: results_unverified | length > 0
 
 # Checked after the feature results so a genuine feature failure reports
 # first — it is the more actionable message of the two.
