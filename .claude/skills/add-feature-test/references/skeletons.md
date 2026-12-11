@@ -148,7 +148,7 @@ API server rejects it.
             client = boto3.client('ec2', region_name=os.environ['VERIFY_REGION'])
             # ... query, then: print(json.dumps({...}))
       environment:
-        VERIFY_REGION: "{{ aws_region | default(rcp.spec.region | default('us-west-2')) }}"
+        VERIFY_REGION: "{{ cluster_region }}"
         CLUSTER_NAME: "{{ cluster_name }}"
       register: boto3_my_feature_check
       changed_when: false
@@ -210,72 +210,46 @@ ROSAControlPlane shape above:
           {{ rmp.spec.myCrdField | default('undefined') }}, expected {{ expected_value }}
         success_msg: "PASS: CRD confirms myCrdField={{ expected_value }}"
 
-    - name: Query OCM node pools
-      ansible.builtin.uri:
-        url: "{{ ocm_api_url }}/api/clusters_mgmt/v1/clusters/{{ ocm_cluster.id }}/node_pools"
-        method: GET
-        headers:
-          Authorization: "Bearer {{ ocm_token_result.json.access_token }}"
-          Accept: application/json
-        status_code: 200
-        timeout: 15
-      register: ocm_my_node_pools
-      failed_when: false
-      changed_when: false
-      no_log: true
-      when: ocm_available and ocm_cluster.id is defined
-
+    # setup_feature_verification.yml queries the node pools once and selects
+    # this cluster's own pool by its OCM id (rmp.spec.nodePoolName) into
+    # ocm_rmp_pools; ocm_node_pools_status is the HTTP status of that query.
     - name: Cross-check via OCM node pool
       ansible.builtin.assert:
         that:
-          # The request succeeded. Without this, a non-JSON error body leaves
-          # .json undefined, and a `json is defined` guard would skip the whole
-          # assert while the block still counts the feature as passed.
-          - ocm_my_node_pools.status | default(0) == 200
+          # The request succeeded. Setup's query sets failed_when: false, so a
+          # failed request is only visible here.
+          - ocm_node_pools_status | int == 200
           # The cluster's OWN pool was found, not just any pool.
-          - target_pool | length == 1
+          - ocm_rmp_pools | length == 1
           # ...and it carries the requested value, not merely the key.
-          - target_pool[0].aws_node_pool.my_field is defined
-          - target_pool[0].aws_node_pool.my_field == expected_value
+          - ocm_rmp_pools[0].aws_node_pool.my_field is defined
+          - ocm_rmp_pools[0].aws_node_pool.my_field == expected_value
         fail_msg: >-
-          FAIL: OCM node pool '{{ pool_name }}' does not report
+          FAIL: OCM node pool '{{ ocm_rmp_pool_name }}' does not report
           my_field={{ expected_value }}
-          (HTTP {{ ocm_my_node_pools.status | default('none') }},
-          {{ pools | length }} pool(s) returned)
+          (HTTP {{ ocm_node_pools_status }}, {{ ocm_rmp_pools | length }} matching pool(s))
         success_msg: "PASS: OCM node pool confirms my_field={{ expected_value }}"
-      vars:
-        # .get(), NOT ['items'] — see gotchas.md.
-        pools: "{{ (ocm_my_node_pools.json | default({})).get('items', []) }}"
-        # The OCM node pool id comes from .spec.nodePoolName, NOT metadata.name --
-        # the templates set nodePoolName to a derived "<prefix>-np" string.
-        pool_name: "{{ rmp.spec.nodePoolName | default(rmp.metadata.name) }}"
-        target_pool: "{{ pools | selectattr('id', 'equalto', pool_name) | list }}"
-      # No `json is defined` guard: when OCM is available this assert must run,
-      # and the status check above is what reports a failed request.
-      when:
-        - ocm_available
-        - ocm_my_node_pools is defined
+      # When OCM is available this assert must run; the status check above is
+      # what reports a failed request.
+      when: ocm_available
 ```
 
 Three things in that assert are easy to get wrong, and all three produce a check
 that passes against a cluster where the feature was never applied:
 
-- **Assert the status.** `failed_when: false` on the query means a failed request
-  is not an error; nothing else notices unless you look at `.status`.
-- **Select the cluster's own pool.** `pools | selectattr('aws_node_pool.my_field',
-  'defined')` is satisfied by *any* pool in the account's cluster — including one
-  that has nothing to do with the machine pool you are verifying. Match the pool
-  `id` against **`rmp.spec.nodePoolName`** — that is what becomes the OCM node pool
-  id. It is *not* `rmp.metadata.name`: the templates set `nodePoolName` to a derived
-  `<prefix>-np` string, so matching on the Kubernetes object name finds nothing and
-  the assert fails on a correctly configured cluster.
+- **Assert the status.** Setup's query sets `failed_when: false`, so a failed request
+  is not an error; nothing else notices unless you assert `ocm_node_pools_status`.
+- **Use the cluster's own pool.** Read `ocm_rmp_pools`, never the full list or
+  `['items'][0]`: OCM lists the default pools and every extra pool in no guaranteed
+  order. Setup matches the pool `id` against **`rmp.spec.nodePoolName`**, which is
+  what becomes the OCM node pool id — *not* `rmp.metadata.name`, which the templates
+  derive differently. For the default pools (`workers`, `workers-<n>`) use
+  `ocm_default_pools`; an extra pool such as `workers-extra` is not one of them.
 - **Compare the value.** `is defined` only proves OCM knows the key exists. A pool
   configured with the wrong value passes a definedness check.
 
-> `verify_disk_size.yml` is cited elsewhere as the model for machine-pool features
-> and is worth reading for its structure, but prefer the assert above: that file
-> indexes `['items'][0]` rather than selecting by name. `verify_default_autoscaling.yml`
-> is the better model for the assert itself.
+> `verify_disk_size.yml` is the model for machine-pool features: unconditional CRD
+> assertion, then an OCM cross-check of the cluster's own pool against the CRD value.
 
 ---
 

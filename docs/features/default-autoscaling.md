@@ -16,10 +16,13 @@
 
 ## Description
 
-Enables autoscaling on the default machine pool. When enabled, the
-default replicas range is min=2, max=4. Without the autoscaling
-feature flag, the range is derived from the AZ count
-(min=`len(AZs)`, max=`len(AZs)*2`).
+Enables autoscaling on the default machine pool. When enabled, the test
+defaults the range to min=2, max=4. Without the feature flag, the
+template renders a fixed range of min=2, max=2.
+
+CAPA requires `minReplicas` and `maxReplicas` to be equal to or a multiple
+of the availability zone count. The 2/4 defaults assume the default 2 AZs;
+with 3 AZs use e.g. min=3, max=6.
 
 ## Usage
 
@@ -37,6 +40,9 @@ feature flag, the range is derived from the AZ count
   -e mp_max_replicas=6
 ```
 
+`mp_min_replicas` and `mp_max_replicas` must be equal to or a multiple of
+the availability zone count; the values above assume 3 AZs.
+
 ## Template Rendering
 
 When `default_autoscaling` is `true`:
@@ -50,34 +56,31 @@ spec:
       maxReplicas: 4
 ```
 
-Without autoscaling (derived from AZ count):
+Without the feature flag (fixed size):
 
 ```yaml
 spec:
   defaultMachinePoolSpec:
     instanceType: m5.xlarge
     autoscaling:
-      minReplicas: 1   # len(availability_zones_list), default 1
-      maxReplicas: 2   # len(availability_zones_list) * 2
+      minReplicas: 2   # machine_pool.min_replicas, default 2
+      maxReplicas: 2   # machine_pool.max_replicas, default 2
 ```
 
 ## Verification
 
-Uses `aws autoscaling describe-auto-scaling-groups` to verify the default
-machine pool ASG has the expected min/max sizes:
+Checked by `tasks/features/verify_default_autoscaling.yml`:
 
-```bash
-aws autoscaling describe-auto-scaling-groups \
-  --filters "Name=tag:kubernetes.io/cluster/<cluster>,Values=owned" \
-  --region <region> \
-  --query 'AutoScalingGroups[].{Name:AutoScalingGroupName,Min:MinSize,Max:MaxSize,Desired:DesiredCapacity}'
-```
-
-Asserts:
-- At least one ASG exists for the cluster
-- ASG `MinSize` matches expected `minReplicas` (default: 2)
-- ASG `MaxSize` matches expected `maxReplicas` (default: 4 when autoscaling enabled)
-- `MaxSize >= MinSize`
+- **CRD:** `ROSAControlPlane.spec.defaultMachinePoolSpec.autoscaling` `minReplicas`
+  and `maxReplicas` equal the requested values. The test defaults to
+  `mp_min_replicas=2` and `mp_max_replicas=4` when autoscaling is enabled
+  (2/2 otherwise), which assumes the default 2 AZs; CAPA requires both values
+  to be equal to or a multiple of the availability zone count. Always checked.
+- **OCM** (when OCM is available): the cluster's `nodes.autoscale_compute` range is
+  set and valid, and the autoscaling ranges of the **default** node pools sum to
+  the requested min/max. Default pools are the ones CAPA creates from
+  `defaultMachinePoolSpec`, named exactly `workers` or `workers-<n>` (one per
+  availability zone); extra machine pools such as `workers-extra` do not count.
 
 ## Related
 

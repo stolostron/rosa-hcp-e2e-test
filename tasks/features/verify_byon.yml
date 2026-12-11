@@ -3,7 +3,7 @@
 
 - name: Verify Bring Your Own Network
   vars:
-    verify_region: "{{ aws_region | default(rcp.spec.region | default('us-west-2')) }}"
+    verify_region: "{{ cluster_region }}"
     expected_subnets: "{{ byon_subnet_ids | default([]) }}"
   block:
     - name: Assert subnets are user-provided (not from ROSANetwork)
