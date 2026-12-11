@@ -134,8 +134,8 @@
 - name: Decide whether the run is degraded
   ansible.builtin.set_fact:
     degraded_reasons: >-
-      {{ ([('OCM API unreachable — features were verified against cluster CRDs only,'
-            ~ ' without cross-checking the service')
+      {{ ([('OCM unavailable (' ~ (ocm_unavailable_reason | default('unknown reason', true))
+            ~ ') — features were verified against cluster CRDs only, without cross-checking the service')
            if not (ocm_available | default(false)) else '']
           + [('AWS side not verified (boto3 unavailable or lookup failed) for: '
               ~ (aws_unverified_features | join(', ')))

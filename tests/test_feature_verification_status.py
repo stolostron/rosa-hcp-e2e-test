@@ -305,7 +305,7 @@ def test_warned_feature_degrades_the_run():
 def test_every_degraded_cause_is_reported():
     reasons = _degraded_reasons(False, ["fips"], ["spot_market_options"])
     assert len(reasons) == 3
-    assert reasons[0].startswith("OCM API unreachable")
+    assert reasons[0].startswith("OCM unavailable (")
     assert reasons[1].endswith("for: fips")
     assert reasons[2].endswith("not verified: spot_market_options")
 

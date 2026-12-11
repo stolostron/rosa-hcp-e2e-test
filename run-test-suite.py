@@ -1298,16 +1298,16 @@ class TestSuiteRunner:
         # templated scalar only survives as a real bool because ansible-core
         # special-cases "True"/"False". Under jinja2_native it becomes the
         # string "False", which is truthy — every CI build would then grow a
-        # spurious ocm_reachability failure on a perfectly healthy run.
+        # spurious verification_degraded failure on a perfectly healthy run.
         if env.get("degraded") is True:
             reason = str(
                 env.get("degraded_reason")
-                or "Verification ran without OCM; CRD side only"
+                or "Verification ran degraded; see the feature verification artifact"
             ).strip()
             cases.append(
                 {
                     "classname": "FeatureVerification",
-                    "name": "ocm_reachability",
+                    "name": "verification_degraded",
                     "time": 0.0,
                     "outcome": "failed" if _in_ci() else "skipped",
                     "message": reason,
