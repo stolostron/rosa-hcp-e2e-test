@@ -49,87 +49,130 @@
     - name: Setup feature verification context
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/setup_feature_verification.yml"
 
+    # Features whose field the installed CRD does not define are recorded as
+    # WARN here; the second guard on their CHECK below skips them.
+    - name: Decide which requested features the installed CRDs support
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/crd_support.yml"
+
     # ================================================================
     # FEATURE CHECKS
     # ================================================================
     - name: "CHECK: No CNI Plugin"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_no_cni.yml"
-      when: "'no_cni' in requested_features_list"
+      when:
+        - "'no_cni' in requested_features_list"
+        - "'no_cni' not in crd_unsupported_features"
 
     - name: "CHECK: Private Cluster"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_private_network.yml"
-      when: "'private_network' in requested_features_list"
+      when:
+        - "'private_network' in requested_features_list"
+        - "'private_network' not in crd_unsupported_features"
 
     - name: "CHECK: Bring Your Own Network"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_byon.yml"
-      when: "'byon' in requested_features_list"
+      when:
+        - "'byon' in requested_features_list"
+        - "'byon' not in crd_unsupported_features"
 
     - name: "CHECK: External OIDC"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_external_oidc.yml"
-      when: "'external_oidc' in requested_features_list"
+      when:
+        - "'external_oidc' in requested_features_list"
+        - "'external_oidc' not in crd_unsupported_features"
 
     - name: "CHECK: FIPS Mode"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_fips.yml"
-      when: "'fips' in requested_features_list"
+      when:
+        - "'fips' in requested_features_list"
+        - "'fips' not in crd_unsupported_features"
 
     - name: "CHECK: ETCD KMS Encryption"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_etcd_kms.yml"
-      when: "'etcd_kms' in requested_features_list"
+      when:
+        - "'etcd_kms' in requested_features_list"
+        - "'etcd_kms' not in crd_unsupported_features"
 
     - name: "CHECK: Cluster Autoscaler Expander"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_cluster_autoscaler_expander.yml"
-      when: "'cluster_autoscaler_expander' in requested_features_list"
+      when:
+        - "'cluster_autoscaler_expander' in requested_features_list"
+        - "'cluster_autoscaler_expander' not in crd_unsupported_features"
 
     - name: "CHECK: Image Registry Config"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_image_registry.yml"
-      when: "'image_registry' in requested_features_list"
+      when:
+        - "'image_registry' in requested_features_list"
+        - "'image_registry' not in crd_unsupported_features"
 
     - name: "CHECK: Additional Tags"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_additional_tags.yml"
-      when: "'additional_tags' in requested_features_list"
+      when:
+        - "'additional_tags' in requested_features_list"
+        - "'additional_tags' not in crd_unsupported_features"
 
     - name: "CHECK: Domain Prefix"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_domain_prefix.yml"
-      when: "'domain_prefix' in requested_features_list"
+      when:
+        - "'domain_prefix' in requested_features_list"
+        - "'domain_prefix' not in crd_unsupported_features"
 
     - name: "CHECK: Channel Group"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_channel_group.yml"
-      when: "'channel_group' in requested_features_list"
+      when:
+        - "'channel_group' in requested_features_list"
+        - "'channel_group' not in crd_unsupported_features"
 
     - name: "CHECK: Default MachinePool Autoscaling"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_default_autoscaling.yml"
-      when: "'default_autoscaling' in requested_features_list"
+      when:
+        - "'default_autoscaling' in requested_features_list"
+        - "'default_autoscaling' not in crd_unsupported_features"
 
     - name: "CHECK: Long Cluster Name"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_long_cluster_name.yml"
 
     - name: "CHECK: Disk Volume Size"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_disk_size.yml"
-      when: "'disk_size' in requested_features_list"
+      when:
+        - "'disk_size' in requested_features_list"
+        - "'disk_size' not in crd_unsupported_features"
 
     - name: "CHECK: Parallel Node Upgrade"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_parallel_upgrade.yml"
-      when: "'parallel_upgrade' in requested_features_list"
+      when:
+        - "'parallel_upgrade' in requested_features_list"
+        - "'parallel_upgrade' not in crd_unsupported_features"
 
     - name: "CHECK: Additional Security Groups"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_security_groups.yml"
-      when: "'security_groups' in requested_features_list"
+      when:
+        - "'security_groups' in requested_features_list"
+        - "'security_groups' not in crd_unsupported_features"
 
     - name: "CHECK: Availability Zones"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_availability_zones.yml"
-      when: "'availability_zones' in requested_features_list"
+      when:
+        - "'availability_zones' in requested_features_list"
+        - "'availability_zones' not in crd_unsupported_features"
 
     - name: "CHECK: Log Forwarding"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_audit_logging.yml"
-      when: "'audit_logging' in requested_features_list"
+      when:
+        - "'audit_logging' in requested_features_list"
+        - "'audit_logging' not in crd_unsupported_features"
 
     - name: "CHECK: Proxy Configuration"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_proxy_enabled.yml"
-      when: "'proxy_enabled' in requested_features_list"
+      when:
+        - "'proxy_enabled' in requested_features_list"
+        - "'proxy_enabled' not in crd_unsupported_features"
 
     - name: "CHECK: Spot Market Options"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_spot_market_options.yml"
-      when: "'spot_market_options' in requested_features_list"
+      when:
+        - "'spot_market_options' in requested_features_list"
+        - "'spot_market_options' not in crd_unsupported_features"
 
     # ================================================================
     # SUMMARY & MACHINE-READABLE RESULTS

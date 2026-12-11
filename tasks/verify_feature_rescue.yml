@@ -1,73 +1,38 @@
 ---
-- block:
-    - name: Check if CRD supports this feature field
-      shell: >
-        oc get crd {{ crd_field_map[feature_id].crd }} -o json |
-        jq -r '.spec.versions[] | select(.served==true) |
-        .schema.openAPIV3Schema.properties.spec.properties.{{ crd_field_map[feature_id].field.split(".")[0] }} // empty'
-      register: crd_field_check
-      failed_when: false
-      changed_when: false
-      when: feature_id in (crd_field_map | default({}))
+# Record a failed feature check as FAIL, with the failed task and its message.
+#
+# Included from the rescue section of every tasks/features/verify_*.yml, so
+# ansible_failed_task / ansible_failed_result describe the task that failed.
+# Every failure here is a FAIL: a feature the installed CRD cannot express is
+# recorded as WARN by tasks/features/crd_support.yml before its check runs, so
+# a check that runs and fails always means the feature is wrong.
+#
+# Inputs:
+#   feature_id  - registry id of the feature
+#   fail_detail - what the check expected, shown before the failure reason
 
-    - name: Set CRD check result for features without mapping
-      set_fact:
-        crd_field_check: {stdout: "unknown", rc: 0, skipped: true}
-      when: feature_id not in (crd_field_map | default({}))
-
-    - name: Handle failed CRD schema check
-      block:
-        - name: Report CRD schema check failure
-          ansible.builtin.debug:
-            msg: "FAIL: {{ feature_id }} — CRD schema check failed (oc/jq error, rc={{ crd_field_check.rc | default('?') }}), treating as FAIL not WARN"
-        - name: Record feature result for {{ feature_id }}
-          ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
-          vars:
-            status: failed
-            detail: "CRD schema check failed (oc error) — {{ fail_detail }}"
-      when:
-        - feature_id in (crd_field_map | default({}))
-        - crd_field_check.rc | default(0) | int != 0
-
-    - name: Handle missing CRD field
-      block:
-        - name: Report missing CRD field
-          ansible.builtin.debug:
-            msg: "WARN: {{ feature_id }} was requested but CRD does not have field '{{ crd_field_map[feature_id].field }}' — platform limitation"
-        - name: Record feature result for {{ feature_id }}
-          ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
-          vars:
-            status: warned
-            detail: "CRD does not have field {{ crd_field_map[feature_id].field }}"
-      when:
-        - feature_id in (crd_field_map | default({}))
-        - crd_field_check.rc | default(0) | int == 0
-        - (crd_field_check.stdout | default('')) == ""
-
-    - name: Handle feature failure
-      block:
-        - name: Report feature failure with CRD support
-          ansible.builtin.debug:
-            msg: "FAIL: {{ feature_id }} was requested, CRD supports it, but {{ fail_detail }}"
-        - name: Record feature result for {{ feature_id }}
-          ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
-          vars:
-            status: failed
-            detail: "{{ fail_detail }}"
-      when:
-        - feature_id in (crd_field_map | default({}))
-        - crd_field_check.rc | default(0) | int == 0
-        - (crd_field_check.stdout | default('')) != ""
-
-    - name: Handle unmapped feature failure
-      block:
-        - name: Report feature failure without CRD mapping
-          ansible.builtin.debug:
-            msg: "FAIL: {{ feature_id }} was requested but {{ fail_detail }}"
-        - name: Record feature result for {{ feature_id }}
-          ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
-          vars:
-            status: failed
-            detail: "{{ fail_detail }}"
-      when: feature_id not in (crd_field_map | default({}))
+- name: Record failure for {{ feature_id }}
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
   when: feature_id in requested_features_list
+  vars:
+    status: failed
+    detail: "{{ fail_detail }} — {{ failure_reason }}"
+    # no_log only censors display: ansible_failed_result still holds the raw
+    # stdout/stderr of a no_log task, which for the boto3 and OCM lookups can
+    # carry AWS or OCM responses. Nothing from such a result is recorded, only
+    # the task name.
+    failed_task_hidden: >-
+      {{ (ansible_failed_task.no_log | default(false) | bool)
+         or ansible_failed_result.censored is defined }}
+    # A failed command reports only "non-zero return code"; its last stderr
+    # line says what went wrong.
+    command_stderr: >-
+      {{ ansible_failed_result.stderr_lines | default([]) | select | list | last
+         | default(ansible_failed_result.msg | default('')) }}
+    failure_message: >-
+      {{ 'output hidden (no_log)' if failed_task_hidden | bool
+         else command_stderr if ansible_failed_result.msg | default('') == 'non-zero return code'
+         else ansible_failed_result.msg | default('no failure message') }}
+    failure_reason: >-
+      {{ (ansible_failed_task.name | default('unnamed task')) ~ ': '
+         ~ (failure_message | string | regex_replace('\s+', ' ') | trim | truncate(300, true, '…', 0)) }}
