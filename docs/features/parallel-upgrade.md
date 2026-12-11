@@ -52,16 +52,18 @@ spec:
 
 ## Verification
 
-Uses OCM API to verify parallel upgrade configuration:
+Checked by `tasks/features/verify_parallel_upgrade.yml`:
 
-```text
-GET /api/clusters_mgmt/v1/clusters/{id}/node_pools
-```
+- **OCM** (when OCM is available): the cluster's own node pool — selected by
+  `spec.nodePoolName`, never by position — reports `management_upgrade.max_surge`
+  and `max_unavailable` equal to the requested values (`max_surge`, default 1;
+  `max_unavailable`, default 0). A failed node pool query (non-200) fails the check
+  with the HTTP status.
+- **CRD fallback** (when OCM is unavailable): `ROSAMachinePool.spec.updateConfig.rollingUpdate`
+  `maxSurge` and `maxUnavailable` equal the requested values.
 
-Asserts:
-- `.management_upgrade` configuration is present
-- Rolling update strategy matches expected values
-- Falls back to ROSAMachinePool K8s spec if OCM is unavailable
+Setup queries `GET /api/clusters_mgmt/v1/clusters/{id}/node_pools` once for every
+check that cross-checks a node pool.
 
 ## Related
 

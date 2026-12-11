@@ -356,6 +356,49 @@
          if ocm_available
          else 'OCM API unavailable (' ~ ocm_unavailable_reason ~ ') — falling back to CRD checks; the run is degraded' }}
 
+# The checks verify the cluster where it actually runs. The suite's aws_region
+# input is only a fallback for a control plane that does not report a region.
+- name: Set the cluster region for AWS-side checks
+  ansible.builtin.set_fact:
+    cluster_region: "{{ rcp.spec.region | default(aws_region | default('us-west-2'), true) }}"
+
+# Node pools are queried once, here, for every check that cross-checks a pool
+# in OCM. The pools are selected by name, never by position: OCM lists the
+# default pools (workers, workers-0, workers-1, ...) and any extra pools
+# together, in no guaranteed order.
+- name: Query OCM node pools for the cluster
+  ansible.builtin.uri:
+    url: "{{ ocm_api_url }}/api/clusters_mgmt/v1/clusters/{{ ocm_cluster.id }}/node_pools"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ ocm_token_result.json.access_token }}"
+      Accept: application/json
+    status_code: 200
+    timeout: 15
+  register: ocm_node_pools_query
+  failed_when: false
+  changed_when: false
+  no_log: true
+  when: ocm_available
+
+- name: Set OCM node pool facts
+  vars:
+    pools: >-
+      {{ ocm_node_pools_query.json['items'] | default([])
+         if ocm_node_pools_query.status | default(0) == 200 else [] }}
+    rmp_pool_name: "{{ rmp.spec.nodePoolName | default(rmp.metadata.name) }}"
+  ansible.builtin.set_fact:
+    # HTTP status of the query; 0 when OCM is unavailable or did not answer.
+    # A check reads the pools only after asserting this is 200.
+    ocm_node_pools_status: "{{ ocm_node_pools_query.status | default(0) if ocm_available else 0 }}"
+    # OCM's id for the ROSAMachinePool being verified is its spec.nodePoolName.
+    ocm_rmp_pool_name: "{{ rmp_pool_name }}"
+    ocm_rmp_pools: "{{ pools | selectattr('id', 'equalto', rmp_pool_name) | list }}"
+    # The default pools CAPA creates from defaultMachinePoolSpec: exactly
+    # "workers" or "workers-<n>". An extra pool such as "workers-extra" also
+    # starts with "workers-", so a prefix match would count it.
+    ocm_default_pools: "{{ pools | selectattr('id', 'match', '^workers(-[0-9]+)?$') | list }}"
+
 - name: Check if boto3 is available for AWS verification
   ansible.builtin.command: python3 -c "import boto3"
   register: boto3_check

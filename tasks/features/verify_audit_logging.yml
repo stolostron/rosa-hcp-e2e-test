@@ -3,7 +3,7 @@
 
 - name: Verify Log Forwarding
   vars:
-    verify_region: "{{ aws_region | default(rcp.spec.region | default('us-west-2')) }}"
+    verify_region: "{{ cluster_region }}"
   block:
     - name: Assert at least one complete log destination is configured
       ansible.builtin.assert:

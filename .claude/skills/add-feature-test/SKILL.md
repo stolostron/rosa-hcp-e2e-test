@@ -328,8 +328,9 @@ never configured, and no unit test reaches them.
 - for a **ROSAControlPlane** feature: OCM assertion guarded by `when: ocm_available`,
   CRD assertion guarded by `when: not ocm_available` (CRD is the *fallback*);
 - for a **ROSAMachinePool** feature: CRD assertion unconditional against `rmp`, plus
-  an OCM cross-check via `GET /clusters/{id}/node_pools` — the cluster object OCM
-  returns (looked up by `rcp.status.id` in setup) does not carry node-pool fields. See `verify_disk_size.yml`;
+  an OCM cross-check of the cluster's own pool (`ocm_rmp_pools`, queried once in setup
+  from `GET /clusters/{id}/node_pools` and selected by `rmp.spec.nodePoolName`) — the
+  cluster object OCM returns does not carry node-pool fields. See `verify_disk_size.yml`;
 - every assert has both `fail_msg: "FAIL: …"` and `success_msg: "PASS: …"`;
 - last task of the block includes `tasks/features/record_feature_result.yml` with
   `feature_id` and `status: passed`. The report only counts a feature as passed

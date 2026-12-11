@@ -18,11 +18,9 @@
     expected_max_price: "{{ spot_max_price | default('on-demand') }}"
     # The pattern the CRD enforces, copied from the generated schema.
     max_price_pattern: '^([1-9][0-9]*(\.[0-9]+)?|0\.[0-9]*[1-9][0-9]*|on-demand)$'
-    # The OCM node pool id comes from .spec.nodePoolName, not metadata.name.
-    pool_name: "{{ rmp.spec.nodePoolName | default(rmp.metadata.name) }}"
-    pools: "{{ (ocm_spot_node_pools.json | default({})).get('items', []) }}"
-    target_pool: "{{ pools | selectattr('id', 'equalto', pool_name) | list }}"
-    aws_pool: "{{ target_pool[0].aws_node_pool | default({}) if target_pool | length == 1 else {} }}"
+    # setup_feature_verification.yml selects this cluster's pool by its OCM id
+    # (.spec.nodePoolName, not metadata.name) into ocm_rmp_pools.
+    aws_pool: "{{ ocm_rmp_pools[0].aws_node_pool | default({}) if ocm_rmp_pools | length == 1 else {} }}"
     # Presence of the KEY is what marks the pool as spot. Its emptiness is
     # meaningful, not a miss: an on-demand-priced spot pool is stored as an empty
     # spot_market_options object, so `| length > 0` would reject a correct cluster.
@@ -53,37 +51,20 @@
           expected {{ expected_max_price }}
         success_msg: "PASS: CRD confirms spotMarketOptions.maxPrice={{ expected_max_price }}"
 
-    - name: Query OCM node pools for spot market options
-      ansible.builtin.uri:
-        url: "{{ ocm_api_url }}/api/clusters_mgmt/v1/clusters/{{ ocm_cluster.id }}/node_pools"
-        method: GET
-        headers:
-          Authorization: "Bearer {{ ocm_token_result.json.access_token }}"
-          Accept: application/json
-        status_code: 200
-        timeout: 15
-      register: ocm_spot_node_pools
-      failed_when: false
-      changed_when: false
-      no_log: true
-      when: ocm_available and ocm_cluster.id is defined
-
     - name: Cross-check that OCM reports this node pool as spot
       ansible.builtin.assert:
         that:
-          # The query sets failed_when: false, so a failed request is only visible here.
-          - ocm_spot_node_pools.status | default(0) == 200
+          # Setup's query sets failed_when: false, so a failed request is only visible here.
+          - ocm_node_pools_status | int == 200
           # This cluster's own pool, not whichever pool OCM happened to list first.
-          - target_pool | length == 1
+          - ocm_rmp_pools | length == 1
           - "'spot_market_options' in aws_pool"
         fail_msg: >-
-          FAIL: OCM node pool '{{ pool_name }}' does not report spot_market_options
-          (HTTP {{ ocm_spot_node_pools.status | default('none') }},
-          {{ pools | length }} pool(s) returned)
-        success_msg: "PASS: OCM node pool '{{ pool_name }}' is a spot pool"
+          FAIL: OCM node pool '{{ ocm_rmp_pool_name }}' does not report spot_market_options
+          (HTTP {{ ocm_node_pools_status }}, {{ ocm_rmp_pools | length }} matching pool(s))
+        success_msg: "PASS: OCM node pool '{{ ocm_rmp_pool_name }}' is a spot pool"
       when:
         - ocm_available
-        - ocm_spot_node_pools is defined
 
     # Sentinel case: "on-demand" means OCM stores NO max_price. Asserting its
     # absence is what proves the sentinel round-tripped correctly -- asserting
@@ -98,7 +79,6 @@
         success_msg: "PASS: OCM stores no max_price, matching the on-demand sentinel"
       when:
         - ocm_available
-        - ocm_spot_node_pools is defined
         - expected_max_price == 'on-demand'
 
     - name: Cross-check the numeric bid via OCM
@@ -112,7 +92,6 @@
         success_msg: "PASS: OCM confirms max_price={{ expected_max_price }}"
       when:
         - ocm_available
-        - ocm_spot_node_pools is defined
         - expected_max_price != 'on-demand'
 
     - name: Record this feature as passed

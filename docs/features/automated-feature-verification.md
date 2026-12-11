@@ -89,6 +89,13 @@ cluster with the same name. The HTTP status is checked before the body is read.
 | HTTP 404, a different id, or no `status.id` on the ROSAControlPlane | **The run fails**: the cluster the CRD describes is not in OCM. Usually the credentials in `rosa-creds-secret` point at a different OCM environment (staging vs production) than the one CAPA used |
 | No OCM credentials, SSO unreachable, token exchange failed, or any other HTTP status | OCM is unavailable: checks fall back to the CRD and the run is **degraded**, with the reason recorded |
 
+When OCM is available, setup also queries the cluster's node pools once. Checks
+that cross-check a pool read the cluster's own pool (`ocm_rmp_pools`, matched by
+`rmp.spec.nodePoolName`) or the default pools (`ocm_default_pools`, named exactly
+`workers` or `workers-<n>`), never a pool by position, and assert the query's HTTP
+status (`ocm_node_pools_status`) first. AWS-side checks use the region the
+ROSAControlPlane reports (`cluster_region`, from `rcp.spec.region`).
+
 The artifact records `environment.degraded` and `degraded_reason` (each cause:
 OCM, AWS side, warned features) and lists `warned_features`.
 

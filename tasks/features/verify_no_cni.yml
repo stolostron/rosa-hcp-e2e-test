@@ -40,10 +40,17 @@
     - name: OVN-Kubernetes pod check
       when: cluster_kubeconfig_raw.rc == 0 and cluster_kubeconfig_raw.stdout | length > 0
       block:
+        # A unique file (mode 0600) rather than a fixed, predictable /tmp path.
+        - name: Create temporary kubeconfig file for OVN check
+          ansible.builtin.tempfile:
+            state: file
+            prefix: ".ovn-check-kubeconfig-"
+          register: ovn_kubeconfig
+
         - name: Write temporary kubeconfig for OVN check
           ansible.builtin.copy:
             content: "{{ cluster_kubeconfig_raw.stdout }}"
-            dest: "/tmp/.ovn-check-kubeconfig-{{ cluster_name }}"
+            dest: "{{ ovn_kubeconfig.path }}"
             mode: "0600"
           no_log: true
 
@@ -51,7 +58,7 @@
           ansible.builtin.command:
             argv:
               - oc
-              - --kubeconfig=/tmp/.ovn-check-kubeconfig-{{ cluster_name }}
+              - --kubeconfig={{ ovn_kubeconfig.path }}
               - get
               - pods
               - -n
@@ -72,9 +79,10 @@
       always:
         - name: Clean up OVN check kubeconfig
           ansible.builtin.file:
-            path: "/tmp/.ovn-check-kubeconfig-{{ cluster_name }}"
+            path: "{{ ovn_kubeconfig.path }}"
             state: absent
           no_log: true
+          when: ovn_kubeconfig.path is defined
 
     - name: Validate cni_provider format
       ansible.builtin.assert:
@@ -88,10 +96,17 @@
         - cluster_kubeconfig_raw.rc == 0 and cluster_kubeconfig_raw.stdout | length > 0
         - cni_provider is defined and cni_provider | length > 0
       block:
+        # A unique file (mode 0600) rather than a fixed, predictable /tmp path.
+        - name: Create temporary kubeconfig file for CNI check
+          ansible.builtin.tempfile:
+            state: file
+            prefix: ".cni-check-kubeconfig-"
+          register: cni_kubeconfig
+
         - name: Write temporary kubeconfig for CNI check
           ansible.builtin.copy:
             content: "{{ cluster_kubeconfig_raw.stdout }}"
-            dest: "/tmp/.cni-check-kubeconfig-{{ cluster_name }}"
+            dest: "{{ cni_kubeconfig.path }}"
             mode: "0600"
           no_log: true
 
@@ -99,7 +114,7 @@
           ansible.builtin.command:
             argv:
               - oc
-              - --kubeconfig=/tmp/.cni-check-kubeconfig-{{ cluster_name }}
+              - --kubeconfig={{ cni_kubeconfig.path }}
               - get
               - pods
               - -n
@@ -124,9 +139,10 @@
       always:
         - name: Clean up CNI check kubeconfig
           ansible.builtin.file:
-            path: "/tmp/.cni-check-kubeconfig-{{ cluster_name }}"
+            path: "{{ cni_kubeconfig.path }}"
             state: absent
           no_log: true
+          when: cni_kubeconfig.path is defined
 
     - name: Record this feature as passed
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"

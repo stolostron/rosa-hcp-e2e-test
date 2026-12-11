@@ -52,27 +52,17 @@ ROSA uses its default of 300 GiB.
 
 ## Verification
 
-Uses `aws ec2 describe-instances` and `aws ec2 describe-volumes` to verify
-the actual EBS root volume size on worker nodes:
+Checked by `tasks/features/verify_disk_size.yml`:
 
-```bash
-aws ec2 describe-instances \
-  --filters "Name=tag:kubernetes.io/cluster/<cluster>,Values=owned" \
-  "Name=instance-state-name,Values=running" \
-  --region <region> \
-  --query 'Reservations[0].Instances[0].{Root:RootDeviceName,BDM:BlockDeviceMappings}'
+- **CRD:** `ROSAMachinePool.spec.volumeSize` equals the requested size
+  (`root_volume_size`, default 300; CI uses 500). Always checked.
+- **OCM cross-check** (when OCM is available): the cluster's own node pool —
+  selected by `spec.nodePoolName`, never by position — reports
+  `aws_node_pool.root_volume.size` equal to the CRD `volumeSize`. A failed node
+  pool query (non-200) fails the check with the HTTP status.
 
-aws ec2 describe-volumes --volume-ids <root_volume_id> \
-  --region <region> \
-  --query 'Volumes[0].Size'
-```
-
-The root volume is identified by matching `RootDeviceName` against
-`BlockDeviceMappings[].DeviceName` (index 0 is not guaranteed to be
-the root device on multi-volume instances).
-
-Asserts:
-- Root EBS volume size matches expected value (CI default: 500 GiB)
+Setup queries `GET /api/clusters_mgmt/v1/clusters/{id}/node_pools` once for every
+check that cross-checks a node pool.
 
 ## Related
 

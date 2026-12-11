@@ -3,7 +3,7 @@
 
 - name: Verify Private Cluster
   vars:
-    verify_region: "{{ aws_region | default(rcp.spec.region | default('us-west-2')) }}"
+    verify_region: "{{ cluster_region }}"
     stack_name: "{{ cluster_name }}-rosa-network-stack"
   block:
     - name: Assert endpointAccess via OCM
