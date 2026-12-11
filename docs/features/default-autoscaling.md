@@ -63,21 +63,16 @@ spec:
 
 ## Verification
 
-Uses `aws autoscaling describe-auto-scaling-groups` to verify the default
-machine pool ASG has the expected min/max sizes:
+Checked by `tasks/features/verify_default_autoscaling.yml`:
 
-```bash
-aws autoscaling describe-auto-scaling-groups \
-  --filters "Name=tag:kubernetes.io/cluster/<cluster>,Values=owned" \
-  --region <region> \
-  --query 'AutoScalingGroups[].{Name:AutoScalingGroupName,Min:MinSize,Max:MaxSize,Desired:DesiredCapacity}'
-```
-
-Asserts:
-- At least one ASG exists for the cluster
-- ASG `MinSize` matches expected `minReplicas` (default: 2)
-- ASG `MaxSize` matches expected `maxReplicas` (default: 4 when autoscaling enabled)
-- `MaxSize >= MinSize`
+- **CRD:** `ROSAControlPlane.spec.defaultMachinePoolSpec.autoscaling` `minReplicas`
+  and `maxReplicas` equal the requested values (`mp_min_replicas`, default 2;
+  `mp_max_replicas`, default 4 when autoscaling is enabled, otherwise 2). Always checked.
+- **OCM** (when OCM is available): the cluster's `nodes.autoscale_compute` range is
+  set and valid, and the autoscaling ranges of the **default** node pools sum to
+  the requested min/max. Default pools are the ones CAPA creates from
+  `defaultMachinePoolSpec`, named exactly `workers` or `workers-<n>` (one per
+  availability zone); extra machine pools such as `workers-extra` do not count.
 
 ## Related
 
