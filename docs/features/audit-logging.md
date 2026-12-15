@@ -103,24 +103,13 @@ Without any log forwarding vars, no `cloudWatchlogForwarder` or
 
 ## Verification
 
-Uses AWS CLI to verify log forwarding destinations exist:
+Checked by `tasks/features/verify_audit_logging.yml`:
 
-**CloudWatch**:
-```bash
-aws iam get-role --role-name <role_name>
-aws logs describe-log-groups --log-group-name-prefix <log_group> --region <region>
-```
-
-**S3**:
-```bash
-aws s3api head-bucket --bucket <bucket_name>
-```
-
-Asserts:
-- At least one log destination is configured (fails if none provided)
-- CloudWatch IAM role exists and ARN matches the requested value
-- CloudWatch log group exists in the target region
-- S3 bucket exists (if `log_forward_s3_bucket` was provided)
+- **CRD:** `ROSAControlPlane.spec.cloudWatchlogForwarder` is configured, and its
+  CloudWatch / S3 entries match the requested inputs.
+- **AWS** (when boto3 is available): the CloudWatch IAM role, the CloudWatch log
+  group and the S3 bucket exist. Without boto3 only the CRD side is checked, and
+  the feature is listed as unverified AWS-side.
 
 ## Related
 

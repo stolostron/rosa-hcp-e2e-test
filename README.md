@@ -384,6 +384,7 @@ Each feature has detailed documentation in [`docs/features/`](docs/features/):
 | External OIDC | [external-oidc.md](docs/features/external-oidc.md) |
 | FIPS Mode | [fips.md](docs/features/fips.md) |
 | Image Registry | [image-registry.md](docs/features/image-registry.md) |
+| Long Cluster Name | [long-cluster-name.md](docs/features/long-cluster-name.md) |
 | No CNI | [no-cni.md](docs/features/no-cni.md) |
 | Parallel Upgrade | [parallel-upgrade.md](docs/features/parallel-upgrade.md) |
 | Private Network | [private-network.md](docs/features/private-network.md) |
