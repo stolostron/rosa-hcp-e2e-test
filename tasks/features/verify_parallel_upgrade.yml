@@ -3,7 +3,9 @@
 
 - name: Verify Parallel Node Upgrade
   vars:
-    expected_max_surge: "{{ max_surge | default(1) | int }}"
+    # The template renders maxSurge from max_surge, defaulting to the requested
+    # parallel_node_upgrade (CI default 2), not a hardcoded 1.
+    expected_max_surge: "{{ max_surge | default(parallel_node_upgrade | default(1)) | int }}"
     expected_max_unavailable: "{{ max_unavailable | default(0) | int }}"
   block:
     - name: Assert node pool upgrade config via OCM

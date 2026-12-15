@@ -14,6 +14,18 @@
         fail_msg: "FAIL: etcdEncryptionKMSARN not set or not a valid KMS ARN"
         success_msg: "PASS: KMS ARN format valid"
 
+    - name: Assert OCM reports this key for etcd
+      vars:
+        ocm_kms_arn: "{{ (ocm_cluster.aws | default({})).etcd_encryption.kms_key_arn | default('') }}"
+      ansible.builtin.assert:
+        that:
+          - ocm_kms_arn == kms_arn
+        fail_msg: >-
+          FAIL: OCM reports etcd encryption key '{{ ocm_kms_arn }}', expected
+          '{{ kms_arn }}' — the cluster is not using the requested key
+        success_msg: "PASS: OCM confirms the cluster uses the requested etcd KMS key"
+      when: ocm_available
+
     - name: Verify KMS key exists and is enabled (boto3)
       ansible.builtin.command:
         argv:
@@ -30,21 +42,26 @@
         KMS_ARN: "{{ kms_arn }}"
       register: boto3_kms_check
       changed_when: false
+      failed_when: false
       no_log: true
       when: boto3_check.rc == 0
 
     - name: Parse KMS key response
       ansible.builtin.set_fact:
         aws_kms_key: "{{ boto3_kms_check.stdout | from_json }}"
-      when: boto3_check.rc == 0
+      when: boto3_check.rc == 0 and boto3_kms_check.rc | default(1) == 0
 
     - name: Assert KMS key is enabled and ARN matches
       ansible.builtin.assert:
         that:
+          - boto3_kms_check.rc | default(1) == 0
+          - aws_kms_key is defined
           - aws_kms_key.Arn == kms_arn
           - aws_kms_key.Enabled | bool
           - aws_kms_key.State == 'Enabled'
-        fail_msg: "FAIL: KMS key not found, disabled, or ARN mismatch"
+        fail_msg: >-
+          FAIL: KMS describe-key failed (rc={{ boto3_kms_check.rc | default('none') }}),
+          or the key is missing, disabled, or a different ARN
         success_msg: "PASS: KMS key exists and is enabled"
       when: boto3_check.rc == 0
 

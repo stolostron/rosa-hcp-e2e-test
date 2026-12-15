@@ -56,8 +56,9 @@ Checked by `tasks/features/verify_parallel_upgrade.yml`:
 
 - **OCM** (when OCM is available): the cluster's own node pool — selected by
   `spec.nodePoolName`, never by position — reports `management_upgrade.max_surge`
-  and `max_unavailable` equal to the requested values (`max_surge`, default 1;
-  `max_unavailable`, default 0). A failed node pool query (non-200) fails the check
+  and `max_unavailable` equal to the requested values. `maxSurge` is `max_surge`,
+  defaulting to `parallel_node_upgrade` (CI default 2); `maxUnavailable` is
+  `max_unavailable`, default 0. A failed node pool query (non-200) fails the check
   with the HTTP status.
 - **CRD fallback** (when OCM is unavailable): `ROSAMachinePool.spec.updateConfig.rollingUpdate`
   `maxSurge` and `maxUnavailable` equal the requested values.

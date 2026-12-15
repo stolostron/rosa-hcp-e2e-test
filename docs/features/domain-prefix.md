@@ -46,17 +46,20 @@ The resulting cluster API URL becomes `https://api.<prefix>.<base_domain>:443`.
 
 ## Verification
 
-Uses OCM API to verify domain prefix configuration:
+Checked by `tasks/features/verify_domain_prefix.yml`. The expected value mirrors how
+`playbooks/create_rosa_hcp_cluster.yml` provisions the cluster:
 
-```text
-GET /api/clusters_mgmt/v1/clusters/{id}
-```
+- `domain_prefix` was requested: it is used as-is.
+- Otherwise `name_prefix` was requested: it was used as `domain_prefix`.
+- Otherwise, a `cluster_name` of the form `<prefix>-rosa-hcp` is stripped to
+  recover `<prefix>` (suite 21 may only receive the cluster name).
+- With none of the above, provisioning generated a random `test-<n>` prefix
+  that suite 21 cannot know, so only the field's shape is verified.
 
-Asserts:
-- `.domain_prefix` is defined and non-empty
-- Length is <= 15 characters
-- Value matches expected prefix
-- Falls back to ROSAControlPlane K8s spec if OCM is unavailable
+- **OCM** (when OCM is available): `domain_prefix` is non-empty and at most 15
+  characters; when a value was requested, it must equal that value.
+- **CRD fallback** (when OCM is unavailable): `ROSAControlPlane.spec.domainPrefix`
+  meets the same shape and equality checks.
 
 ## Related
 
