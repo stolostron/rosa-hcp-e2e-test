@@ -52,16 +52,16 @@ spec:
 
 ## Verification
 
-Uses OCM API to verify image registry configuration:
+Checked by `tasks/features/verify_image_registry.yml`. The template fills two lists
+from two inputs: `allowedRegistriesForImport` from `registry_domain` and
+`registrySources.allowedRegistries` from `allowed_registry` (each defaulting to
+`quay.io`). The check asserts both, per list:
 
-```text
-GET /api/clusters_mgmt/v1/clusters/{id}
-```
-
-Asserts:
-- `.registry_config` structure is present
-- Registry configuration matches expected values
-- Falls back to ROSAControlPlane K8s spec if OCM is unavailable
+- **OCM** (when OCM is available): `registry_config.allowed_registries_for_import`
+  contains `registry_domain`, and `registry_config.registry_sources.allowed_registries`
+  contains `allowed_registry`.
+- **CRD fallback** (when OCM is unavailable): the same two lists on
+  `ROSAControlPlane.spec.clusterRegistryConfig`.
 
 ## Related
 

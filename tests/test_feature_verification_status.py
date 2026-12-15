@@ -162,16 +162,6 @@ def test_report_uses_recorded_statuses_not_subtraction():
 
 ASSERT_MODULES = ("assert", "ansible.builtin.assert")
 
-# Checks that do not yet have one of those shapes, with the reason and the fix.
-# It is a ROSAMachinePool feature, where the skill requires an unconditional CRD
-# assertion. Keep this list short: a new entry needs a reason someone can act on.
-KNOWN_SHAPE_GAPS = {
-    "verify_security_groups": (
-        "the match and exists assertions are guarded by expected_sgs length; "
-        "PR 6 makes the exists assertion unconditional"
-    ),
-}
-
 
 def _tasks_with_conditions(tasks, conditions=()):
     """Yield (task, enclosing-and-own `when:` list) for every leaf task."""
@@ -213,22 +203,11 @@ CHECKS = sorted(p.stem for p in FEATURES_DIR.glob("verify_*.yml"))
 
 @pytest.mark.parametrize("stem", CHECKS)
 def test_every_check_asserts_on_every_path(stem):
-    if stem in KNOWN_SHAPE_GAPS:
-        pytest.skip(KNOWN_SHAPE_GAPS[stem])
     assert _has_safe_shape(stem), (
         f"{stem}.yml can record passed without running an assertion: keep one "
         "assertion unconditional, record `unverified` for the path with no data "
         "source, or use the `when: ocm_available` / `when: not ocm_available` pair"
     )
-
-
-@pytest.mark.parametrize("stem", sorted(KNOWN_SHAPE_GAPS))
-def test_known_shape_gaps_are_still_gaps(stem):
-    """A fixed check must leave the list, or the list stops meaning anything."""
-    assert stem in CHECKS, f"{stem} is not a feature check"
-    assert not _has_safe_shape(
-        stem
-    ), f"{stem} is fixed; remove it from KNOWN_SHAPE_GAPS"
 
 
 # ----------------------------------------------------------------------------

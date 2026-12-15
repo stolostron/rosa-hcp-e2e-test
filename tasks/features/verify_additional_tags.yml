@@ -40,6 +40,18 @@
         success_msg: "PASS: OCM aws.tags confirm default tags"
       when: ocm_available
 
+    - name: Cross-check custom tags via OCM API
+      ansible.builtin.assert:
+        that:
+          - item.key in ocm_cluster.aws.tags
+          - ocm_cluster.aws.tags[item.key] | string == item.value | string
+        fail_msg: "FAIL: Custom tag '{{ item.key }}' not applied in OCM aws.tags"
+        success_msg: "PASS: OCM aws.tags include custom tag '{{ item.key }}'"
+      loop: "{{ additional_tags | default({}) | dict2items }}"
+      when:
+        - ocm_available
+        - additional_tags is defined and (additional_tags | length > 0)
+
     - name: Record this feature as passed
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
       vars:

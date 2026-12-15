@@ -42,19 +42,14 @@ Without the ARN, the field is omitted entirely.
 
 ## Verification
 
-Uses `aws kms describe-key` to verify the KMS key exists and is enabled:
+Checked by `tasks/features/verify_etcd_kms.yml`:
 
-```bash
-aws kms describe-key \
-  --key-id <kms_arn> \
-  --region <region> \
-  --query 'KeyMetadata.{Arn:Arn,Enabled:Enabled,State:KeyState}'
-```
-
-Asserts:
-- KMS ARN format is valid (`arn:aws:kms:...`)
-- KMS key exists in AWS and is in `Enabled` state
-- Key ARN matches the requested value
+- **Input:** `etcd_encryption_kms_arn` is a valid `arn:aws:kms:` ARN.
+- **OCM** (when OCM is available): the cluster reports
+  `aws.etcd_encryption.kms_key_arn` equal to that ARN — the cluster is using the key.
+- **AWS** (when boto3 is available): `kms describe-key` shows the key exists, its ARN
+  matches, and it is `Enabled`. A failed lookup is reported as a FAIL with the rc and
+  the task name, not as a raw traceback.
 
 ## Related
 
