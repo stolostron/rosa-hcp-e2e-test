@@ -45,16 +45,13 @@ spec:
 
 ## Verification
 
-Uses OCM API to verify channel group configuration:
+Checked by `tasks/features/verify_channel_group.yml`:
 
-```text
-GET /api/clusters_mgmt/v1/clusters/{id}
-```
-
-Asserts:
-- `.version.channel_group` is defined and matches expected value
-- Value is in valid set: `stable`, `fast`, `candidate`
-- Falls back to ROSAControlPlane K8s spec if OCM is unavailable
+- **OCM** (when OCM is available): `version.channel_group` is one of `stable`,
+  `fast`, `candidate`, `nightly` and matches the requested `channel_group`
+  (default `stable`).
+- **CRD:** `ROSAControlPlane.spec.channelGroup` matches the requested value.
+- When OCM is available, both sources must agree.
 
 ## Related
 
