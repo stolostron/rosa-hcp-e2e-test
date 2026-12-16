@@ -25,15 +25,17 @@ is guarded by `'<id>' in requested_features_list`. Do not add an unconditional c
 unless it is a universal invariant — the only current example is
 `verify_long_cluster_name.yml`.
 
-**WARN vs FAIL is decided for you.** `tasks/verify_feature_rescue.yml` queries the
-live CRD schema: field absent → WARN (platform limitation), field present but value
-missing → FAIL (bug), `oc`/`jq` error → FAIL (never silently WARN). This only works
-if the feature is in `crd_field_map`; without an entry every rescue is a flat FAIL.
+**WARN vs FAIL is decided for you.** Before any check runs,
+`tasks/features/crd_support.yml` reads the live CRD schema: if the feature's field is
+absent the feature is recorded as WARN (platform limitation) and its check is skipped.
+A check that runs and fails is always FAIL — `tasks/verify_feature_rescue.yml` never
+downgrades. If a CRD cannot be read, its features are checked as usual. This only
+works if the feature is in `crd_field_map`; without an entry the check always runs.
 Do not reimplement this logic in a check.
 
 **A brand-new upstream field will WARN, not PASS, and that is correct.** The API
-server prunes the unknown key, verification finds nothing, and the rescue path
-classifies it. Say so explicitly in your report and in the feature doc, so nobody
+server prunes the unknown key, so `crd_support.yml` records the feature as WARN
+before its check runs. Say so explicitly in your report and in the feature doc, so nobody
 reads the WARN as a broken test — and so nobody "fixes" it by weakening the check.
 
 **Boolean vs typed features resolve differently.** `resolve_to_extra_vars()` sets
@@ -53,8 +55,10 @@ Step 10 exists to catch this, and `make verify-skills FEATURE=<id>` checks that 
 **`k8s_field` in the registry is documentation only.** Nothing reads it at runtime —
 keep it accurate for the docs and for `--list-features`, but the field that actually
 drives verification is `crd_field_map` in `playbooks/verify_feature_flags.yml`, and
-the field that actually drives rendering is the `var_map` entry. All three must agree;
-nothing enforces that but the tests you write and `make verify-skills`.
+the field that actually drives rendering is the `var_map` entry. All three must agree.
+`crd_field_map` must equal `k8s_field` exactly (`make verify-skills` and
+`tests/test_feature_rescue.py` enforce it); the `var_map` side is enforced only by the
+tests you write.
 
 **Adding a feature to a group raises that group's version floor.** A scenario is
 valid only on versions where *every* feature is available, so one 4.22 feature makes
