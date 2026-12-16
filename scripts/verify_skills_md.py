@@ -498,7 +498,12 @@ def verify(feature_id, quiet=False):
                 "rescue passes the right feature_id",
                 re.search(rf"feature_id: {feature_id}\b", task) is not None,
             )
-            rep.check("step6", "increments features_passed", "features_passed" in task)
+            rep.check(
+                "step6",
+                "records its pass through record_feature_result.yml",
+                "record_feature_result.yml" in task
+                and re.search(r"status:\s*passed\b", task) is not None,
+            )
             rep.check(
                 "step6",
                 "asserts carry PASS and FAIL messages",

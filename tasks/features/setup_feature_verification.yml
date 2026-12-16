@@ -31,7 +31,10 @@
 
 - name: Parse requested features list
   ansible.builtin.set_fact:
-    requested_features_list: "{{ (requested_features | default('') | string).split(',') | select | list }}"
+    # unique: a feature requested twice would otherwise be reported, counted and
+    # written to JUnit twice. run-test-suite.py already de-duplicates; this
+    # keeps a direct -e requested_features=a,a run correct too.
+    requested_features_list: "{{ (requested_features | default('') | string).split(',') | select | unique | list }}"
 
 # Features in the registry that have their own verification playbook
 # (e.g. playbooks/verify_break_glass_credentials.yml). They are valid

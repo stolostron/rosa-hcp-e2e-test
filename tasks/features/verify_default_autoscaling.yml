@@ -71,9 +71,11 @@
           requested min={{ expected_min }}, max={{ expected_max }}
       when: ocm_available
 
-    - name: Count this feature as passed
-      ansible.builtin.set_fact:
-        features_passed: "{{ features_passed | int + 1 }}"
+    - name: Record this feature as passed
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+      vars:
+        feature_id: default_autoscaling
+        status: passed
   rescue:
     - name: Record the feature failure
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/verify_feature_rescue.yml"

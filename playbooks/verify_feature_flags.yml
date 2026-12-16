@@ -13,12 +13,8 @@
     rosa_hcp_namespace: "{{ rosa_hcp_namespace | default('ns-rosa-hcp') }}"
     # Where the machine-readable results land. The runner archives a dated copy.
     feature_verification_dir: "{{ playbook_dir }}/../test-results"
-    features_passed: 0
-    features_failed: 0
-    features_warned: 0
-    results_passed: []
-    results_failed: []
-    results_warned: []
+    feature_statuses: {}
+    feature_details: {}
     # Features whose boto3 lookup ran but failed (credentials, region, throttling).
     # Distinct from boto3 being absent: both leave the AWS side unchecked, but only
     # this one is invisible to the `boto3_check` probe, so each verify task that
