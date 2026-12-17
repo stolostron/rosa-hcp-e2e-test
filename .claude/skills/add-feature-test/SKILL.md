@@ -257,6 +257,16 @@ field belongs in the **last** document, not in the `ROSAControlPlane` one.
 > and 23) listed in its `VERSION_SPECIFIC` set. After editing `4.22`, copy the file
 > to `5.0` (`cp templates/versions/4.22/features/X.j2 templates/versions/5.0/features/X.j2`).
 
+> **4.23 and 5.1 have no template files of their own.** `template_inherits` in
+> `templates/schemas/version-compatibility.yml` makes 4.23 use 4.22's templates and
+> 5.1 use 5.0's, so the edit-4.22 / copy-to-5.0 step above reaches them with nothing
+> more to do. **Do not copy a template into `4.23/` or `5.1/`.** Add a file there only
+> when that version must differ, and `tests/test_template_inheritance.py` fails on a
+> copy that is byte-identical to what the version would inherit. To see which file a
+> version actually uses, run `scripts/resolve_template.py 5.1 --list`. A new version
+> that is the same as its predecessor is a line in `supported_versions`,
+> `template_inherits` and `vars/vars.yml`, and no new files.
+
 Place the block where it belongs structurally in the `spec:` (tags near tags,
 network near network, machine-pool fields on the `ROSAMachinePool` document) and
 guard it so an unrequested feature renders *nothing*. See the template skeletons in

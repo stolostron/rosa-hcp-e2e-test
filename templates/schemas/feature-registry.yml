@@ -187,6 +187,11 @@ scenario_defaults:
     # silently falls back to a fabricated 5.0.0 and provisions a cluster that is
     # doomed from the start — ~40 wasted minutes and real AWS spend. A pin only
     # applies when the caller named a family; an exact build is always honoured.
+    #
+    # 4.23 is pinned for the same reason: OCM cannot resolve a bare 4.23 family.
+    "4.23":
+      channel_group: candidate
+      openshift_version: 4.23.0-rc.0
     "5.0":
       channel_group: candidate
       openshift_version: 5.0.0-rc.0
