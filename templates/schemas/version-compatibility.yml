@@ -52,9 +52,6 @@ feature_availability:
   parallel_upgrade:
     min_version: "4.19"
     max_version: null
-  cluster_autoscaler_expander:
-    min_version: "4.19"
-    max_version: null
   # Gated at 4.22 because only the 4.22 and 5.0 templates render the field --
   # a lower floor would let the CLI accept a version whose manifest omits it.
   spot_market_options:
@@ -71,9 +68,6 @@ feature_availability:
     min_version: "4.19"
     max_version: null
   security_groups:
-    min_version: "4.19"
-    max_version: null
-  proxy_enabled:
     min_version: "4.19"
     max_version: null
   audit_logging:

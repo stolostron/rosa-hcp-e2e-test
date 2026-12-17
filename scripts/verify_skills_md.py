@@ -47,11 +47,10 @@ BASE = Path(__file__).resolve().parent.parent
 TEMPLATE_VERSIONS = ("4.22", "5.0")
 TEMPLATES = ("rosa-controlplane-only.yaml.j2", "rosa-combined-automation.yaml.j2")
 NETWORK_TEMPLATE = "rosa-network-config.yaml.j2"
-CRD_FOR_RESOURCE = {
-    "ROSAControlPlane": "rosacontrolplanes.controlplane.cluster.x-k8s.io",
-    "ROSAMachinePool": "rosamachinepools.infrastructure.cluster.x-k8s.io",
-    "ROSANetwork": "rosanetworks.infrastructure.cluster.x-k8s.io",
-}
+# The same table suite 21 builds crd_field_map from.
+CRD_FOR_RESOURCE = yaml.safe_load(
+    (BASE / "templates/schemas/feature-registry.yml").read_text()
+)["crd_for_resource"]
 
 
 class Report:
@@ -446,37 +445,18 @@ def verify(feature_id, quiet=False):
             "externally verified: see its own playbook",
         )
     else:
-        mapped = re.search(
-            rf"^      {feature_id}: \{{ crd: \"([^\"]+)\", field: \"([^\"]+)\" \}}",
-            vff,
-            re.M,
-        )
+        # setup_feature_verification.yml builds crd_field_map from the registry:
+        # this feature maps to k8s_field (without .spec.) on its resource's CRD.
+        # That needs a k8s_field and a resource listed in crd_for_resource;
+        # without them crd_support.yml never checks whether the CRD supports it.
+        mapped = bool(crd_field) and resource in CRD_FOR_RESOURCE
         rep.check(
             "step4",
-            "crd_field_map entry exists",
-            mapped is not None,
-            f"verify_feature_flags.yml crd_field_map has no '{feature_id}' entry "
-            f"-- crd_support.yml never checks whether the installed CRD supports it",
+            "crd_field_map entry can be built from the registry",
+            mapped,
+            f"k8s_field={k8s_field!r} resource={resource!r}; resource must be one of "
+            f"{sorted(CRD_FOR_RESOURCE)} (registry crd_for_resource)",
         )
-        if mapped:
-            crd_name, mapped_field = mapped.groups()
-            rep.check(
-                "step4",
-                "crd_field_map CRD matches registry resource",
-                crd_name == CRD_FOR_RESOURCE.get(resource),
-                f"{crd_name} vs {resource}",
-            )
-            # Exactly the registry path, not a parent of it: crd_support.yml treats
-            # the feature as supported when the mapped path exists, so mapping
-            # defaultMachinePoolSpec for .spec.defaultMachinePoolSpec.autoscaling
-            # would call a CRD without autoscaling "supported", run the check, and
-            # report a platform limitation as a FAIL.
-            rep.check(
-                "step4",
-                "crd_field_map field matches registry k8s_field",
-                crd_field == mapped_field,
-                f"{mapped_field} vs {k8s_field}",
-            )
 
         task_rel = f"tasks/features/verify_{feature_id}.yml"
         include_task, include_when = find_check_task(vff_tasks, task_rel)

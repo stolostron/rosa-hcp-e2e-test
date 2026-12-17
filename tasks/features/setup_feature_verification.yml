@@ -47,6 +47,36 @@
     externally_verified_features:
       - break_glass_credentials
 
+# crd_field_map comes from the feature registry rather than being written by
+# hand: every --feature with a k8s_field maps to that field (without .spec.) on
+# its resource's CRD. A feature with its own verification playbook (registry
+# `playbook:`) is not verified here.
+# A Prow run clones the test repo branch at run time, so the artifact records
+# the commit it ran: that covers the registry, the playbook and every check.
+# Uncommitted edits are not recorded; a local run is expected to be clean.
+- name: Load the feature registry
+  vars:
+    registry_path: "{{ playbook_dir }}/../templates/schemas/feature-registry.yml"
+    # The test repo root: setup lives in <root>/tasks/features/.
+    source_tree: "{{ playbook_dir }}/.."
+  ansible.builtin.set_fact:
+    feature_registry: "{{ lookup('ansible.builtin.file', registry_path) | from_yaml }}"
+    source_git_sha: "{{ lookup('pipe', 'git -C ' ~ (source_tree | quote) ~ ' rev-parse HEAD 2>/dev/null || echo unknown') }}"
+
+- name: Build crd_field_map from the feature registry
+  ansible.builtin.set_fact:
+    crd_field_map: >-
+      {{ crd_field_map | default({}) | combine({item.id: {
+           'crd': feature_registry.crd_for_resource[item.resource],
+           'field': item.k8s_field | regex_replace('^[.]spec[.]', '')}}) }}
+  loop: >-
+    {{ feature_registry.suites | map(attribute='features', default=[]) | flatten
+       | selectattr('id', 'in', feature_registry.cli_features)
+       | selectattr('k8s_field', 'defined')
+       | rejectattr('playbook', 'defined') | list }}
+  loop_control:
+    label: "{{ item.id }}"
+
 - name: Validate requested features against known features
   ansible.builtin.fail:
     msg: "Unknown feature(s) requested for verification: {{ unknown_features | join(', ') }}. Known features: {{ supported_features | join(', ') }}"

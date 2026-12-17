@@ -59,14 +59,15 @@ otherwise it is `<skipped>`. A warned feature's own testcase stays `<skipped>`:
 the gap is a platform limitation, not a failure of the feature.
 
 Before any check runs, `tasks/features/crd_support.yml` decides which requested
-features the installed CRDs can express. It reads each CRD in `crd_field_map` once
-via `oc get crd` and walks each feature's full field path through every served
-version (for example `network.networkType` is
-`spec.properties.network.properties.networkType`, following `items` for arrays).
-The API server drops spec fields its CRD does not define, so a feature whose field
-is missing can never be applied: it is recorded as **WARN** and its CHECK is
-skipped by the `'<id>' not in crd_unsupported_features` guard. If a CRD cannot be
-read, its features are checked as usual.
+features the installed CRDs can express. It reads each CRD in `crd_field_map`
+(built from each feature's registry `k8s_field` and `resource`) once via `oc get
+crd` and walks each feature's full field path through every served version (for
+example `network.networkType` is `spec.properties.network.properties.networkType`,
+following `items` for arrays). The API server drops spec fields its CRD does not
+define, so a feature whose field is missing can never be applied: it is recorded
+as **WARN** and its CHECK is skipped by the `'<id>' not in
+crd_unsupported_features` guard. If a CRD cannot be read, its features are checked
+as usual.
 
 A check that runs and fails is therefore always **FAIL**.
 `tasks/verify_feature_rescue.yml` records it with the failed task's name and
@@ -109,14 +110,12 @@ OCM, AWS side, warned features) and lists `warned_features`.
 | `external_oidc` | `--feature external-oidc` | `.spec.enableExternalAuthProviders` | `true`, plus `externalAuthProviders` array with issuerURL, audiences, claimMappings |
 | `fips` | `--feature fips` | `.spec.fips` | Value is `Enabled` |
 | `etcd_kms` | `--feature etcd-kms` | `.spec.etcdEncryptionKMSARN` | Non-empty, starts with `arn:aws:kms:`, matches requested ARN if provided |
-| `cluster_autoscaler_expander` | `--feature autoscaler` | `.spec.autoscaler.expanders` | Contains `LeastWaste`, all values in valid set (LeastWaste, Priority, Random) |
 | `image_registry` | `--feature image-registry` | `.spec.clusterRegistryConfig` | Structure present with `allowedRegistriesForImport`, `registrySources`, domain matches expected (default: `quay.io`) |
 | `additional_tags` | `--feature tags` | `.spec.additionalTags` | Default tags (env, purpose, automated) present; custom tags match if provided via `-e additional_tags={}` |
 | `domain_prefix` | `--feature domain` | `.spec.domainPrefix` | Non-empty, <= 15 chars, matches expected prefix |
 | `channel_group` | `--feature channel-group` | `.spec.channelGroup` | Valid value (stable, fast, candidate), matches requested |
 | `default_autoscaling` | `--feature autoscaling` | `.spec.defaultMachinePoolSpec.autoscaling` | `minReplicas`/`maxReplicas` match expected (default: 2/4 when enabled, 2/2 otherwise) |
 | `audit_logging` | `--feature log-forwarding` | `.spec.cloudWatchlogForwarder` | Structure present, CloudWatch role ARN and/or log group match if provided |
-| `proxy_enabled` | `--feature proxy` | `.spec.proxy` | Proxy configuration block present |
 
 ### ROSAMachinePool Features
 
@@ -143,7 +142,7 @@ Pre-configured feature groups for common test scenarios:
 | Group | Features | Description |
 |-------|----------|-------------|
 | `day1-basic` | domain_prefix, availability_zones, additional_tags, channel_group, default_autoscaling | Default provisioning features |
-| `day1-combo` | cluster_autoscaler_expander, image_registry, parallel_upgrade, disk_size | Non-default Day1 features |
+| `day1-combo` | image_registry, parallel_upgrade, disk_size | Non-default Day1 features |
 | `day1-security` | etcd_kms, fips, security_groups | Security features (requires AWS KMS key) |
 | `day1-networking` | external_oidc, audit_logging | Network/auth features (requires OIDC provider) |
 
@@ -165,7 +164,7 @@ that require a newer version than the target cluster:
 | Min Version | Features |
 |-------------|----------|
 | 4.18 | additional_tags, availability_zones, channel_group, domain_prefix |
-| 4.19 | private_network, no_cni, external_oidc, etcd_kms, security_groups, disk_size, parallel_upgrade, cluster_autoscaler_expander, image_registry, proxy_enabled, break_glass_credentials |
+| 4.19 | private_network, no_cni, external_oidc, etcd_kms, security_groups, disk_size, parallel_upgrade, image_registry, break_glass_credentials |
 | 4.20 | audit_logging |
 | 4.21 | fips |
 
