@@ -71,20 +71,12 @@ additionalTags:
 
 ## Verification
 
-Uses `aws resourcegroupstaggingapi get-resources` to verify tags are applied
-to actual AWS resources:
+Checked by `tasks/features/verify_additional_tags.yml`:
 
-```bash
-aws resourcegroupstaggingapi get-resources \
-  --tag-filters Key=env,Values=test \
-  Key=purpose,Values=<purpose_tag> \
-  Key=automated,Values=true \
-  --region <region>
-```
-
-Asserts:
-- Default tags (`env`, `purpose`, `automated`) are present on AWS resources
-- Custom tags match expected values if provided via `-e additional_tags={}`
+- **CRD:** `ROSAControlPlane.spec.additionalTags` contains the default tags (`env`,
+  `purpose`, `automated`) and every custom tag from `additional_tags` with its value.
+- **OCM** (when OCM is available): the cluster's `aws.tags` contain the default tags
+  and every custom tag with its value.
 
 ## Related
 
