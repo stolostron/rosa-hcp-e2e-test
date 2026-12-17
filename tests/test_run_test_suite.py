@@ -831,6 +831,35 @@ def test_bare_five_zero_is_pinned_to_the_ec_build():
     assert "pins OpenShift 5.0" in out, "The substitution should be announced"
 
 
+@pytest.mark.parametrize("family", ["4.23", "5.1"])
+def test_bare_prerelease_family_is_pinned(family):
+    """4.23 and 5.1 reach OCM as families it cannot resolve, so each must be pinned.
+
+    Unpinned, the run provisions a cluster on a build that does not exist.
+    """
+    out = _validate_only(family)
+    pin = _registry_pin(family)
+    assert f"openshift_version={pin}" in out
+    assert "channel_group=candidate" in out
+    assert f"pins OpenShift {family}" in out, "The substitution should be announced"
+
+
+def test_every_prerelease_family_has_a_pin():
+    """A supported version that ships only pre-release builds must carry a pin.
+
+    A family named here but missing from version_overrides would pass a bare
+    family straight to OCM, which is the doomed-provision case the pins prevent.
+    """
+    import yaml
+
+    overrides = yaml.safe_load(
+        (BASE_DIR / "templates" / "schemas" / "feature-registry.yml").read_text()
+    )["scenario_defaults"]["version_overrides"]
+    for family in ("4.23", "5.0", "5.1"):
+        assert family in overrides, f"{family} has no version_overrides pin"
+        assert overrides[family]["openshift_version"].startswith(family + ".")
+
+
 def test_exact_build_is_never_rewritten():
     """Naming an exact build is an explicit choice; the pin must not clobber it."""
     out = _validate_only("5.0.0-rc.1")

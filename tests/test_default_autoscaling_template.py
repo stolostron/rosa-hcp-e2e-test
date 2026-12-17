@@ -22,7 +22,13 @@ BASE_DIR = Path(__file__).parent.parent
 # max == 4 when the feature is on — fails on that version. That is a known,
 # accepted gap, not an oversight; the exclusion is explicit here so the next
 # reader does not "fix" the list and get a red suite.
-UNCOVERED_VERSIONS = {"4.18", "4.19", "4.20"}
+#
+# 4.23 and 5.1 have no template files: they inherit 4.22's and 5.0's (see
+# template_inherits in version-compatibility.yml), which this test already covers.
+# This test reads template directories by path, so it cannot see inherited files
+# and lists them here rather than expecting a directory that does not exist. Making
+# it resolve through scripts/resolve_template.py is a follow-up.
+UNCOVERED_VERSIONS = {"4.18", "4.19", "4.20", "4.23", "5.1"}
 
 COVERED_VERSIONS = sorted(
     v for v in (

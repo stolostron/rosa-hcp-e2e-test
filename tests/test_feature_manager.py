@@ -5,8 +5,12 @@ import re
 import pytest
 import yaml
 from jinja2 import Environment, FileSystemLoader, Undefined
+import sys
 from pathlib import Path
 from feature_manager import FeatureManager, ScenarioError
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+import resolve_template  # noqa: E402
 
 
 @pytest.fixture
@@ -438,13 +442,17 @@ class TestScenarioVersions:
         assert fm.scenario_versions("day1-basic") == fm._supported_versions
 
     def test_security_gated_by_fips_min_version(self, fm):
-        assert fm.scenario_versions("day1-security") == ["4.21", "4.22", "5.0"]
+        assert fm.scenario_versions("day1-security") == ["4.21", "4.22", "4.23", "5.0", "5.1"]
 
     def test_networking_gated_by_audit_logging(self, fm):
-        assert fm.scenario_versions("day1-networking") == ["4.20", "4.21", "4.22", "5.0"]
+        assert fm.scenario_versions("day1-networking") == [
+            "4.20", "4.21", "4.22", "4.23", "5.0", "5.1"
+        ]
 
     def test_combo_gated_at_419(self, fm):
-        assert fm.scenario_versions("day1-combo") == ["4.19", "4.20", "4.21", "4.22", "5.0"]
+        assert fm.scenario_versions("day1-combo") == [
+            "4.19", "4.20", "4.21", "4.22", "4.23", "5.0", "5.1"
+        ]
 
     def test_resolve_rejects_unavailable_version(self, fm):
         with pytest.raises(ScenarioError, match="not available on OpenShift 4.20"):
@@ -812,7 +820,12 @@ class TestDeprecatedFeatureFiltering:
 
 
 def _render_template(template_name, version, extra_vars=None):
-    base = Path(__file__).parent.parent / "templates" / "versions" / version / "features"
+    # Resolved the way the playbooks resolve it, so a version that inherits its
+    # templates (template_inherits) renders the file it would actually use.
+    resolved = resolve_template.resolve(
+        version, template_name.removesuffix(".yaml.j2"), category="features"
+    )
+    base = Path(resolved["path"]).parent
     env = Environment(loader=FileSystemLoader(str(base)), undefined=Undefined)
     env.filters["regex_replace"] = lambda v, p, r="": re.sub(p, r, str(v))
     env.filters["bool"] = lambda v: str(v).lower() in ("true", "yes", "on", "1")
@@ -1664,11 +1677,17 @@ class TestSpotMarketOptions:
     name, the document the field lands in, and the quoting of a numeric bid.
     """
 
+    # 4.23 and 5.1 have no template files of their own; they render what they
+    # inherit (template_inherits), so this also covers the inheritance path.
     VERSIONS = [
         ("4.22", "rosa-controlplane-only.yaml.j2"),
         ("4.22", "rosa-combined-automation.yaml.j2"),
+        ("4.23", "rosa-controlplane-only.yaml.j2"),
+        ("4.23", "rosa-combined-automation.yaml.j2"),
         ("5.0", "rosa-controlplane-only.yaml.j2"),
         ("5.0", "rosa-combined-automation.yaml.j2"),
+        ("5.1", "rosa-controlplane-only.yaml.j2"),
+        ("5.1", "rosa-combined-automation.yaml.j2"),
     ]
 
     @staticmethod

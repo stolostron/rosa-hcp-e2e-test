@@ -1,6 +1,16 @@
 ---
 # Template Resolver Tasks
-# Handles smart template lookup with fallback logic for versioned OpenShift deployments
+# Handles template lookup with fallback logic for versioned OpenShift deployments.
+#
+# The lookup rule lives in scripts/resolve_template.py, the only implementation, so
+# the tests resolve exactly as this does. For the requested version it looks in
+# <category>/<name>, then features/<name>, then walks to the version it inherits from
+# (template_inherits in templates/schemas/version-compatibility.yml) and repeats,
+# and last tries templates/common/<name>. A version with no template_inherits entry
+# looks only in its own directory.
+#
+# Outputs: resolved_template_path (absolute), template_source,
+# template_source_version (the version directory the file came from).
 
 - name: Extract major.minor version from OpenShift version
   ansible.builtin.set_fact:
@@ -16,79 +26,41 @@
     template_name: "{{ template_name | default('') }}"
     template_category: "{{ template_category | default('cluster-configs') }}"
     template_extension: "{{ template_extension | default('.yaml.j2') }}"
-    version_templates: "../templates/versions/{{ ocp_major_minor }}"
-    common_templates: "../templates/common"
 
-- name: Construct template paths
-  ansible.builtin.set_fact:
-    version_specific_template: "{{ version_templates }}/{{ template_category }}/{{ template_name }}{{ template_extension }}"
-    common_template: "{{ common_templates }}/{{ template_name }}{{ template_extension }}"
-    feature_template: "{{ version_templates }}/features/{{ template_name }}{{ template_extension }}"
-
-- name: Debug template paths
-  ansible.builtin.debug:
-    msg: |
-      Looking for template: {{ template_name }}
-      Version-specific path: {{ version_specific_template }}
-      Common path: {{ common_template }}
-      Feature path: {{ feature_template }}
-  when: template_debug | default(false) | bool
-
-- name: Check if version-specific template exists
-  ansible.builtin.stat:
-    path: "{{ version_specific_template }}"
-  register: version_template_stat
-
-- name: Check if feature-specific template exists
-  ansible.builtin.stat:
-    path: "{{ feature_template }}"
-  register: feature_template_stat
-
-- name: Check if common template exists
-  ansible.builtin.stat:
-    path: "{{ common_template }}"
-  register: common_template_stat
-
-- name: Set resolved template path
-  ansible.builtin.set_fact:
-    resolved_template_path: "{{ version_specific_template }}"
-    template_source: "version-specific"
-  when: version_template_stat.stat.exists
-
-- name: Fall back to feature template
-  ansible.builtin.set_fact:
-    resolved_template_path: "{{ feature_template }}"
-    template_source: "feature-specific"
-  when:
-    - not version_template_stat.stat.exists
-    - feature_template_stat.stat.exists
-
-- name: Fall back to common template
-  ansible.builtin.set_fact:
-    resolved_template_path: "{{ common_template }}"
-    template_source: "common"
-  when:
-    - not version_template_stat.stat.exists
-    - not feature_template_stat.stat.exists
-    - common_template_stat.stat.exists
+# ansible_playbook_python is the interpreter running ansible-playbook, so PyYAML,
+# which the script needs, is available there.
+- name: Resolve the template for this OpenShift version
+  ansible.builtin.command:
+    argv:
+      - "{{ ansible_playbook_python }}"
+      - "{{ playbook_dir }}/../scripts/resolve_template.py"
+      - "{{ ocp_major_minor }}"
+      - "{{ template_name }}"
+      - --category
+      - "{{ template_category }}"
+      - --extension
+      - "{{ template_extension }}"
+      - --json
+  register: template_resolution
+  changed_when: false
+  failed_when: false
 
 - name: Template not found error
   ansible.builtin.fail:
-    msg: |
-      Template '{{ template_name }}' not found in any location:
-      - Version-specific: {{ version_specific_template }}
-      - Feature-specific: {{ feature_template }}
-      - Common: {{ common_template }}
-      Please ensure the template exists in one of these locations.
-  when:
-    - not version_template_stat.stat.exists
-    - not feature_template_stat.stat.exists
-    - not common_template_stat.stat.exists
+    msg: "{{ template_resolution.stderr | default('Template resolution failed') }}"
+  when: template_resolution.rc != 0
+
+- name: Set resolved template path
+  ansible.builtin.set_fact:
+    resolved_template_path: "{{ (template_resolution.stdout | from_json).path }}"
+    template_source: "{{ (template_resolution.stdout | from_json).source }}"
+    template_source_version: "{{ (template_resolution.stdout | from_json).version | default('', true) }}"
 
 - name: Display template resolution result
   ansible.builtin.debug:
     msg: |
       Template resolved: {{ template_name }}
-      Source: {{ template_source }}
+      Requested version: {{ ocp_major_minor }}
+      Source: {{ template_source }}{{ (' (from ' ~ template_source_version ~ ')') if template_source_version and template_source_version != ocp_major_minor else '' }}
       Path: {{ resolved_template_path }}
   when: template_debug | default(false) | bool
