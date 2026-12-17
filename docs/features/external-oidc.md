@@ -67,32 +67,17 @@ Without OIDC details, only `enableExternalAuthProviders: true` is rendered.
 
 ## Verification
 
-### External auth enabled (OCM API + CRD fallback)
+Checked by `tasks/features/verify_external_oidc.yml`:
 
-Uses OCM API to verify external OIDC is enabled on the cluster:
-
-```text
-GET /api/clusters_mgmt/v1/clusters/{id}
-```
-
-Falls back to ROSAControlPlane CRD if OCM is unavailable.
-
-### OIDC issuer validation
-
-Validates the OIDC issuer URL is reachable and returns a valid OpenID
-Connect discovery document:
-
-```bash
-curl -s https://<issuer_url>/.well-known/openid-configuration
-```
-
-Asserts:
-- `.external_auth_config.enabled` is true (via OCM)
-
-When `oidc_issuer_url` was provided at provision time, also asserts:
-- OIDC issuer URL returns HTTP 200 with valid discovery document
-- Audiences array is non-empty
-- Claim mappings (username claim) are configured
+- **External auth enabled:** OCM reports `external_auth_config.enabled` when OCM
+  is available; `ROSAControlPlane.spec.enableExternalAuthProviders` is the CRD
+  fallback.
+- **Status:** the control plane status is populated and carries the
+  `ExternalAuthConfigured` condition.
+- **Issuer:** when `externalAuthProviders` is configured, the issuer URL is
+  present and reachable, and serves a valid OpenID Connect discovery document
+  (fetched with Ansible's `uri` module); audiences are configured.
+- **Claim mappings:** the username claim mapping is present.
 
 ## Test Coverage
 

@@ -62,11 +62,12 @@ Step 4  Wait for cluster ready
 
 ## Verification
 
-Asserts:
-- `subnets` array is present on ROSAControlPlane spec
-- `rosaNetworkRef` is not present (no auto-created network)
-- Subnet IDs match the user-provided values
-- `endpointAccess` is `Private` (from auto-resolved dependency)
+Checked by `tasks/features/verify_byon.yml`:
+
+- `ROSAControlPlane.spec.subnets` is set, and matches the requested
+  `byon_subnet_ids` when provided.
+- No `ROSANetwork` named `<cluster>-network` exists: BYON skips network creation.
+- **AWS** (when boto3 is available): every subnet exists in EC2.
 
 ## Related
 
