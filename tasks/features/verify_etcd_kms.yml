@@ -3,7 +3,7 @@
 
 - name: Verify ETCD KMS Encryption
   vars:
-    verify_region: "{{ aws_region | default(rcp.spec.region | default('us-west-2')) }}"
+    verify_region: "{{ cluster_region }}"
     kms_arn: "{{ etcd_encryption_kms_arn | default(rcp.spec.etcdEncryptionKMSARN | default('')) }}"
   block:
     - name: Assert KMS ARN is provided

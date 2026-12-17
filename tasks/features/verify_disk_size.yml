@@ -5,21 +5,6 @@
   vars:
     expected_volume_size: "{{ root_volume_size | default(300) | int }}"
   block:
-    - name: Query OCM node pools for volume size
-      ansible.builtin.uri:
-        url: "{{ ocm_api_url }}/api/clusters_mgmt/v1/clusters/{{ ocm_cluster.id }}/node_pools"
-        method: GET
-        headers:
-          Authorization: "Bearer {{ ocm_token_result.json.access_token }}"
-          Accept: application/json
-        status_code: 200
-        timeout: 15
-      register: ocm_disk_node_pools
-      failed_when: false
-      changed_when: false
-      no_log: true
-      when: ocm_available and ocm_cluster.id is defined
-
     - name: Assert volumeSize via CRD
       ansible.builtin.assert:
         that:
@@ -28,15 +13,22 @@
         fail_msg: "FAIL: CRD volumeSize {{ rmp.spec.volumeSize | default('undefined') }} does not match expected {{ expected_volume_size }}"
         success_msg: "PASS: CRD volumeSize matches expected {{ expected_volume_size }}"
 
-    - name: Cross-check volume size via OCM node pool (if available)
+    # Compared with the CRD, not the input: the cross-check asks whether OCM
+    # applied what the ROSAMachinePool requested.
+    - name: Cross-check volume size via the OCM node pool
+      vars:
+        ocm_volume_size: "{{ ((ocm_rmp_pools | first | default({})).aws_node_pool | default({})).root_volume.size | default('none') }}"
       ansible.builtin.assert:
         that:
-          - ocm_disk_node_pools.json['items'] | length > 0
-          - ocm_disk_node_pools.json['items'][0].root_volume is defined
-          - ocm_disk_node_pools.json['items'][0].root_volume | length > 0
-        success_msg: "PASS: OCM node pool root_volume data available for cross-check"
-      when: ocm_available and ocm_disk_node_pools is defined and ocm_disk_node_pools.json is defined
-      failed_when: false
+          - ocm_node_pools_status | int == 200
+          - ocm_rmp_pools | length == 1
+          - ocm_volume_size | string == rmp.spec.volumeSize | string
+        fail_msg: >-
+          FAIL: OCM node pool '{{ ocm_rmp_pool_name }}' root volume is {{ ocm_volume_size }} GiB,
+          CRD volumeSize is {{ rmp.spec.volumeSize | default('undefined') }}
+          (HTTP {{ ocm_node_pools_status }}, {{ ocm_rmp_pools | length }} matching pool(s))
+        success_msg: "PASS: OCM node pool '{{ ocm_rmp_pool_name }}' root volume matches CRD volumeSize {{ rmp.spec.volumeSize }}"
+      when: ocm_available
 
     - name: Record this feature as passed
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"

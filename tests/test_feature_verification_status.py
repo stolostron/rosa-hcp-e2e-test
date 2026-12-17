@@ -163,16 +163,9 @@ def test_report_uses_recorded_statuses_not_subtraction():
 ASSERT_MODULES = ("assert", "ansible.builtin.assert")
 
 # Checks that do not yet have one of those shapes, with the reason and the fix.
-# Each is a ROSAMachinePool feature, where the skill requires an unconditional
-# CRD assertion. They are listed rather than changed here because
-# parallel_upgrade is also an input/template/check mismatch, and asserting its
-# CRD value on every path before the inputs are aligned would surface that as
-# failures. Keep this list short: a new entry needs a reason someone can act on.
+# It is a ROSAMachinePool feature, where the skill requires an unconditional CRD
+# assertion. Keep this list short: a new entry needs a reason someone can act on.
 KNOWN_SHAPE_GAPS = {
-    "verify_parallel_upgrade": (
-        "OCM assertion and CRD fallback have compound complementary guards; "
-        "PR 6 makes the CRD updateConfig assertion unconditional"
-    ),
     "verify_security_groups": (
         "the match and exists assertions are guarded by expected_sgs length; "
         "PR 6 makes the exists assertion unconditional"

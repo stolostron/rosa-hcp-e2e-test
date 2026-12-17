@@ -3,7 +3,7 @@
 
 - name: Verify FIPS Mode
   vars:
-    verify_region: "{{ aws_region | default(rcp.spec.region | default('us-west-2')) }}"
+    verify_region: "{{ cluster_region }}"
   block:
     - name: Assert FIPS via OCM
       ansible.builtin.assert:
