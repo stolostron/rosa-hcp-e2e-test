@@ -47,18 +47,25 @@
     wait_for_deletion: true
     deletion_timeout: 3600  # 60 minutes (AWS resource cleanup can be slow)
 
-    # Per-resource deletion timeouts. delete_rosa_hcp_resources.yml already reads
+    # Per-resource deletion budgets. delete_rosa_hcp_resources.yml already reads
     # these (via `| default(deletion_timeout)`), but nothing defined them, so every
-    # resource silently fell back to the 60-minute global timeout — including
-    # ROSANetwork, which normally completes in 2-5 minutes. Setting them here makes
-    # a stuck resource fail in minutes rather than an hour.
-    # Override per run, e.g. -e rosacontrolplane_timeout=900
-    # Each value leaves headroom above the typical duration: the point is to
-    # fail a genuinely stuck resource in minutes rather than an hour, not to
-    # fail a slow-but-healthy one.
-    rosacontrolplane_timeout: 1800  # 30 minutes (typical 15-25 min)
-    rosanetwork_timeout: 600  # 10 minutes (typical 2-5 min)
+    # resource silently fell back to the 60-minute global timeout.
+    # Override per run, e.g. -e rosacontrolplane_timeout=3600
+    #
+    # *_timeout is the wall-clock limit for the wait. *_stuck_after is how long a
+    # resource may sit in deletion before it is called stuck (it must stay below
+    # the timeout, or the stuck rule can never fire). Both are set well above the
+    # durations seen in practice so a slow-but-healthy deletion is not failed:
+    # the point is to stop a genuinely stuck resource in well under an hour.
+    # Measured on 2026-12-21 (OCP 4.22, two runs): a full delete, all resources
+    # included, took about 31 minutes. Per-resource times were not recorded, so
+    # these budgets are sized generously from that total, not from per-resource data.
+    rosacontrolplane_timeout: 2700  # 45 minutes (typical 15-25 min)
+    rosacontrolplane_stuck_after: 2400  # 40 minutes
+    rosanetwork_timeout: 1800  # 30 minutes (CloudFormation teardown)
+    rosanetwork_stuck_after: 1500  # 25 minutes
     rosaroleconfig_timeout: 600  # 10 minutes (typical <1 min, allows AWS API slowness)
+    rosaroleconfig_stuck_after: 480  # 8 minutes
 
   tasks:
     - name: Load user variables
@@ -160,7 +167,7 @@
 
           Settings:
           • Wait for Deletion: {{ '✓ Yes' if (wait_for_deletion | bool) else '✗ No' }}
-          • Timeout: {{ deletion_timeout }}s ({{ (deletion_timeout | int / 60) | int }} minutes)
+          • Timeouts: ROSAControlPlane {{ rosacontrolplane_timeout }}s, ROSANetwork {{ rosanetwork_timeout }}s, ROSARoleConfig {{ rosaroleconfig_timeout }}s
 
     - name: Delete ROSA HCP cluster resources
       ansible.builtin.include_tasks: ../tasks/delete_rosa_hcp_resources.yml

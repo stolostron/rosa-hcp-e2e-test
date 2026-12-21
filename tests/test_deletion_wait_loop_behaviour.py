@@ -88,7 +88,6 @@ def _run(body, stub_oc, env_extra, timeout_s=90):
                 "STACK_NAME": "stack",
                 "REGION": "us-west-2",
                 "STUCK_AFTER": "1200",
-                "FINALIZER_STUCK_AFTER": "300",
                 "CF_CHECK_INTERVAL": "30",
             }
         )
@@ -130,7 +129,7 @@ def test_detects_a_stuck_resource_and_exits_early(prefix, kind, _name):
         _loop_body(prefix),
         """\
         #!/bin/sh
-        echo '{"metadata":{"name":"x","deletionTimestamp":"2020-01-01T00:00:00Z","finalizers":[]}}'
+        echo '{"metadata":{"name":"x","deletionTimestamp":"2020-01-01T00:00:00Z","finalizers":["x"]}}'
         exit 0
         """,
         {"TIMEOUT": "60", "CF_CHECK_INTERVAL": "9999"},
@@ -144,7 +143,7 @@ def test_detects_a_stuck_resource_and_exits_early(prefix, kind, _name):
 @pytest.mark.parametrize("prefix,kind,_name", LOOPS)
 def test_honours_the_configured_timeout(prefix, kind, _name):
     """
-    A resource that is deleting normally (recent timestamp, no finalizers) must
+    A resource that is deleting normally (recent timestamp, with its finalizer) must
     run until TIMEOUT — not stop early because a retry count ran out.
     """
     now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -153,7 +152,7 @@ def test_honours_the_configured_timeout(prefix, kind, _name):
         _loop_body(prefix),
         f"""\
         #!/bin/sh
-        echo '{{"metadata":{{"name":"x","deletionTimestamp":"{now}","finalizers":[]}}}}'
+        echo '{{"metadata":{{"name":"x","deletionTimestamp":"{now}","finalizers":["x"]}}}}'
         exit 0
         """,
         {"TIMEOUT": str(budget), "CF_CHECK_INTERVAL": "9999"},
@@ -165,3 +164,60 @@ def test_honours_the_configured_timeout(prefix, kind, _name):
         "rather than a wall-clock deadline.\n" + out
     )
     assert "Timed out" in out
+
+
+@needs_jq
+@pytest.mark.parametrize("prefix,kind,_name", LOOPS)
+def test_a_normal_deletion_with_a_finalizer_is_not_called_stuck(prefix, kind, _name):
+    """
+    Regression guard. An object with a deletionTimestamp exists only because a
+    finalizer is still on it, so "has a finalizer and has been deleting for N
+    minutes" is true of every healthy deletion. An earlier revision aborted any
+    deletion older than 5 minutes on that basis. A deletion well past 5 minutes
+    but under STUCK_AFTER must keep waiting until TIMEOUT.
+    """
+    ten_minutes_ago = datetime.fromtimestamp(
+        datetime.now(timezone.utc).timestamp() - 600, timezone.utc
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rc, out, secs = _run(
+        _loop_body(prefix),
+        f"""\
+        #!/bin/sh
+        echo '{{"metadata":{{"name":"x","deletionTimestamp":"{ten_minutes_ago}","finalizers":["x"]}}}}'
+        exit 0
+        """,
+        {"TIMEOUT": "4", "STUCK_AFTER": "1200", "CF_CHECK_INTERVAL": "9999"},
+    )
+    assert "stuck" not in out, f"a healthy deletion was called stuck:\n{out}"
+    assert "Timed out" in out, f"expected to run to the timeout:\n{out}"
+    assert secs >= 3, f"exited after {secs:.1f}s, well before the 4s TIMEOUT\n{out}"
+
+
+@pytest.mark.parametrize("prefix,kind,_name", LOOPS)
+def test_retry_line_matches_the_agent_known_issue_patterns(prefix, kind, _name):
+    """The monitoring agent finds stuck deletions by matching known_issues.json
+    against `FAILED - RETRYING ... <kind> ... delet...`; keep emitting that."""
+    import json
+    import re
+
+    patterns = [
+        p["pattern"]
+        for p in json.loads(
+            (BASE_DIR / "agents" / "knowledge_base" / "known_issues.json").read_text()
+        )["patterns"]
+        if kind in p["pattern"].lower()
+    ]
+    assert patterns, f"no known_issues pattern mentions {kind}"
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    _, out, _ = _run(
+        _loop_body(prefix),
+        f"""\
+        #!/bin/sh
+        echo '{{"metadata":{{"name":"x","deletionTimestamp":"{now}","finalizers":["x"]}}}}'
+        exit 0
+        """,
+        {"TIMEOUT": "3", "CF_CHECK_INTERVAL": "9999"},
+    )
+    assert any(
+        re.search(p, out, re.IGNORECASE) for p in patterns
+    ), f"no known_issues pattern for {kind} matches the loop's output:\n{out}"

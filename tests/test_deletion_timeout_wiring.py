@@ -158,3 +158,34 @@ def test_backoff_uses_posix_arithmetic():
         f"found `**` exponentiation in arithmetic: {offenders} — not valid "
         "POSIX sh, use `1 << n` instead"
     )
+
+
+# ---------------------------------------------------------------------------
+# stuck_after must stay reachable and consistent
+# ---------------------------------------------------------------------------
+
+def test_stuck_after_is_below_the_timeout_and_matches_the_task_defaults():
+    """
+    The stuck rule only fires while the wait loop is still running, so each
+    *_stuck_after has to be below its *_timeout, or it can never trigger. The
+    playbook values and the `| default(...)` fallbacks in the task file must
+    agree, so running the tasks standalone behaves the same as via the playbook.
+    """
+    root = Path(__file__).parent.parent
+    play = yaml.safe_load((root / "playbooks" / "delete_rosa_hcp_cluster.yml").read_text())
+    play_vars = play[0]["vars"]
+    tasks = (root / "tasks" / "delete_rosa_hcp_resources.yml").read_text()
+
+    for resource in ("rosacontrolplane", "rosanetwork", "rosaroleconfig"):
+        timeout = play_vars[f"{resource}_timeout"]
+        stuck = play_vars[f"{resource}_stuck_after"]
+        assert stuck < timeout, (
+            f"{resource}_stuck_after ({stuck}s) must be below {resource}_timeout "
+            f"({timeout}s) or stuck detection can never fire"
+        )
+        match = re.search(rf"{resource}_stuck_after \| default\((\d+)\)", tasks)
+        assert match, f"no default for {resource}_stuck_after in the task file"
+        assert int(match.group(1)) == stuck, (
+            f"{resource}_stuck_after default in the task file ({match.group(1)}) "
+            f"differs from the playbook ({stuck})"
+        )

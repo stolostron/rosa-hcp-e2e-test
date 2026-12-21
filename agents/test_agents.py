@@ -890,14 +890,11 @@ def test_shell_loop_task_file_has_streaming_output():
         assert has_for_loop or has_while_loop, \
             f"{wait_task_name} should iterate in the shell (for/seq or while)"
 
-        # Each attempt must emit a line so progress streams to the console and
-        # the job is not mistaken for hung. "PROGRESS:" is the current marker;
-        # "FAILED - RETRYING" is the older Ansible-style wording still used by
-        # the fixed-count final-check tasks. Nothing parses either string --
-        # machine-readable state goes through #AGENT_CONTEXT, which
-        # agents/monitoring_agent.py consumes -- so accept both.
-        assert "PROGRESS:" in shell_cmd or "FAILED - RETRYING" in shell_cmd, \
-            f"{wait_task_name} should echo a per-attempt progress line"
+        # Each attempt must emit a `FAILED - RETRYING ...` line: it streams
+        # progress to the console, and agents/knowledge_base/known_issues.json
+        # matches that wording to detect a stuck deletion.
+        assert "FAILED - RETRYING" in shell_cmd, \
+            f"{wait_task_name} should echo FAILED - RETRYING for agent detection"
         assert resource.lower() in shell_cmd.lower(), \
             f"{wait_task_name} should include resource type in echo for pattern matching"
 
