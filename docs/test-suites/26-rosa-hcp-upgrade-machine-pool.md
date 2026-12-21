@@ -39,6 +39,12 @@ Auto-discovers the machine pool and upgrades to the first available version
 - Worker nodes begin rolling upgrade
 - Playbook waits for ROSAMachinePool status.ready to become true
 - All replicas upgraded and ready (max wait: 60 minutes)
+- A pool that fails the readiness precheck fails the suite before anything is
+  patched, and the failure carries a summary of the object it read: whether
+  `status.ready` was absent, null or false, the reported `status.replicas`,
+  and the type, status, reason and transition time of up to the first eight
+  conditions. Only those fields are reported, so the cluster can be cleaned
+  up without losing the evidence
 
 ## Monitoring
 

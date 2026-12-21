@@ -133,12 +133,167 @@
         available_upgrades: "{{ rmp_data.status.availableUpgrades | default([]) }}"
         pool_ready: "{{ rmp_data.status.ready | default(false) }}"
 
+    # ================================================================
+    # Readiness-failure diagnostics
+    # ================================================================
+    # A pool that fails the precheck below used to fail with "ready=False"
+    # and nothing else, leaving the state of the pool recoverable only by
+    # digging through the archived ansible log -- and only for as long as the
+    # suite's cleanup stage had not yet deleted the cluster. This block adds
+    # no cluster read: it summarises the ROSAMachinePool JSON this play has
+    # already fetched, into the failure message itself, which
+    # run-test-suite.py keeps verbatim in its JUnit report. Everything it adds
+    # has been through the allowlist below, so the summary stays bounded and
+    # does not have to be read as untrusted text.
+    #
+    # The block only runs on the failing path, and its rescue exists because
+    # a template error is raised before `failed_when` is applied: without it,
+    # an unforeseen status shape would abort the play under any_errors_fatal
+    # and the operator would never see the failure they came for.
+    - name: Summarise why the machine pool is not ready
+      when: not pool_ready | bool
+      vars:
+        # Allowlist for the readiness-failure diagnostics below. Only fields that
+        # the ROSAMachinePool CRD defines as status data are summarised, and each
+        # one has to match its pattern or bound before it is printed: a field that
+        # does not validate is reported as suppressed instead of echoed.
+        # status.id (the ROSA-side identifier) and status.failureMessage (free
+        # form) are deliberately absent from this list, as is a condition's
+        # free-form message.
+        # The patterns end in \Z rather than $, which would also match before a
+        # trailing newline and let a value break the summary across lines.
+        # A condition type or reason is a CamelCase constant written by the
+        # CAPA controller (RosaMachinePoolReady, WaitingForNodePool, and the
+        # OCM upgrade states), so the pattern keeps the summary to one short
+        # token per field: anything longer, spaced or punctuated differently
+        # is not a value this contract produces and is not printed.
+        pool_diagnostic_name_pattern: '^[A-Za-z0-9][A-Za-z0-9._/-]{0,62}\Z'
+        pool_diagnostic_time_pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})\Z'
+        pool_diagnostic_condition_statuses: ['True', 'False', 'Unknown']
+        pool_diagnostic_max_conditions: 8
+        pool_diagnostic_max_replicas: 10000
+        # A field the object does not carry at all, as opposed to one it carries
+        # in a shape the allowlist refuses to print.
+        pool_diagnostic_absent: 'absent'
+        pool_diagnostic_suppressed: 'suppressed'
+        # The status of the object the readiness precheck itself read. Lazily
+        # evaluated, so these cost nothing on a run that never reaches the
+        # precheck, and each one tolerates an object that has not been read yet.
+        rmp_status_raw: "{{ (rmp_data | default({})).status | default(none) }}"
+        # 'object' when there is a status to read, 'absent' when the object has
+        # none yet, 'malformed' when it has something that is not an object.
+        rmp_status_kind: >-
+          {{ 'absent' if rmp_status_raw is none
+             else ('object' if rmp_status_raw is mapping else 'malformed') }}
+        rmp_status: "{{ rmp_status_raw if rmp_status_raw is mapping else {} }}"
+        # The reported conditions, or an empty list when the object carries none
+        # in a shape this summary can walk.
+        rmp_conditions_raw: "{{ rmp_status.conditions | default(none) }}"
+        rmp_conditions: >-
+          {{ rmp_conditions_raw
+             if (rmp_conditions_raw is sequence
+                 and rmp_conditions_raw is not string
+                 and rmp_conditions_raw is not mapping)
+             else [] }}
+      block:
+        - name: Classify the observed readiness field
+          ansible.builtin.set_fact:
+            # status.ready is optional: the controller writes it once the node
+            # pool has joined the cluster, so "absent" (never provisioned) and
+            # "false" (provisioned, then lost readiness) are different findings
+            # that the precheck itself cannot tell apart.
+            pool_ready_observed: >-
+              {{ 'unavailable (status is ' ~ rmp_status_kind ~ ')'
+                 if rmp_status_kind != 'object'
+                 else pool_diagnostic_absent if 'ready' not in rmp_status
+                 else 'null' if rmp_status.ready is none
+                 else (rmp_status.ready | string | lower) if rmp_status.ready is boolean
+                 else 'non-boolean (' ~ (rmp_status.ready | type_debug) ~ ')' }}
+
+        - name: Record the observed replica count
+          ansible.builtin.set_fact:
+            # status.replicas is the only numeric field the CRD defines for
+            # this resource; it is reported only when it is a plain integer
+            # inside a sane bound.
+            pool_replicas_observed: >-
+              {{ rmp_status.replicas | string
+                 if (rmp_status.replicas is defined
+                     and rmp_status.replicas is integer
+                     and rmp_status.replicas is not boolean
+                     and rmp_status.replicas >= 0
+                     and rmp_status.replicas <= pool_diagnostic_max_replicas)
+                 else pool_diagnostic_absent if rmp_status.replicas is not defined
+                 else pool_diagnostic_suppressed }}
+
+        - name: Start the condition summary
+          ansible.builtin.set_fact:
+            pool_conditions_observed: []
+            # How many conditions the object reported, so the failure says
+            # when the summary below is a subset of them.
+            pool_conditions_total: "{{ rmp_conditions | length }}"
+
+        - name: Summarise the allowlisted condition fields
+          ansible.builtin.set_fact:
+            pool_conditions_observed: >-
+              {{ pool_conditions_observed | default([]) + [{
+                   'type': item.type,
+                   'status': item.status,
+                   'reason': (item.reason
+                              if (item.reason is defined and item.reason is string
+                                  and item.reason is match(pool_diagnostic_name_pattern))
+                              else pool_diagnostic_absent if item.reason is not defined
+                              else pool_diagnostic_suppressed),
+                   'lastTransitionTime': (item.lastTransitionTime
+                                          if (item.lastTransitionTime is defined
+                                              and item.lastTransitionTime is string
+                                              and item.lastTransitionTime is match(pool_diagnostic_time_pattern))
+                                          else pool_diagnostic_absent
+                                          if item.lastTransitionTime is not defined
+                                          else pool_diagnostic_suppressed)}] }}
+          loop: "{{ rmp_conditions[:pool_diagnostic_max_conditions] }}"
+          # The loop walks conditions that have not been through the allowlist
+          # yet, and Ansible echoes the item of every iteration from -v
+          # upwards. The summary reaches the report through the failure below
+          # instead.
+          no_log: true
+          when:
+            - item is mapping
+            - item.type is defined and item.type is string
+            - item.type is match(pool_diagnostic_name_pattern)
+            - item.status is defined and item.status is string
+            - item.status in pool_diagnostic_condition_statuses
+
+      rescue:
+        # Deliberately no detail: the rescued error can quote the status that
+        # caused it, and this runs precisely when that status is not something
+        # the allowlist has vouched for.
+        - name: Report that the diagnostics could not be summarised
+          ansible.builtin.debug:
+            msg: >-
+              Could not summarise the state of machine pool {{ pool_name }};
+              the readiness failure below is unaffected.
+
+    # The reported readiness is the classification above rather than the raw
+    # field: a status.ready that is not the boolean the CRD promises would
+    # otherwise be echoed into the middle of the message, newlines included.
     - name: Validate pool is ready
       ansible.builtin.fail:
         msg: |
           Machine pool {{ pool_name }} is not in ready state.
-          Current status: ready={{ pool_ready }}
+          Current status: ready={{ pool_ready_observed | default(pool_ready | bool | string | lower) }}
           The machine pool must be fully provisioned before upgrading.
+
+          Diagnostics from the object read above (allowlisted fields only):
+            status.ready:    {{ pool_ready_observed | default('unavailable') }}
+            status.replicas: {{ pool_replicas_observed | default('unavailable') }}
+            status.conditions: {{ pool_conditions_observed | default([]) | length }} of {{ pool_conditions_total | default('unknown') }} summarised
+          {% for condition in pool_conditions_observed | default([]) %}
+              - {{ condition.type }}={{ condition.status }}
+                reason={{ condition.reason }} since={{ condition.lastTransitionTime }}
+          {% endfor %}
+
+          Check the pool:
+            oc describe rosamachinepool {{ pool_name }} -n {{ rosa_hcp_namespace }}
       when: not pool_ready | bool
 
     - name: Get control plane version
