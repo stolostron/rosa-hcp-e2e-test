@@ -20,7 +20,7 @@ This test suite verifies that features requested during provisioning (via --feat
 ## Quick start
 
 ```bash
-./run-test-suite.py 21-verify-feature-flags --feature domain --feature autoscaler -e cluster_name=jnk-rosa-hcp
+./run-test-suite.py 21-verify-feature-flags --feature domain --feature image-registry -e cluster_name=jnk-rosa-hcp
 ```
 
 Verifies that the specified features were applied to the named cluster

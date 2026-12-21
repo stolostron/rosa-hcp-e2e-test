@@ -121,7 +121,7 @@ A feature flows through four layers. A complete feature test touches all four.
       │                      No change needed unless the feature needs an AWS resource created first.
       ▼
   ④ VERIFY                   playbooks/verify_feature_flags.yml     (suite 21)
-     crd_field_map entry →   my_feature: {crd: rosacontrolplanes…, field: myCrdField}
+     crd_field_map →         built from the registry k8s_field + resource (no edit)
      CHECK include →         when: ["'my_feature' in requested_features_list",
                                     "'my_feature' not in crd_unsupported_features"]
      the check itself →      tasks/features/verify_my_feature.yml   (block / rescue)
@@ -267,39 +267,28 @@ writes `{}` and lets the API server fill in a default, the value verification co
 against is one nobody in this repo chose, and a change to the upstream default breaks
 the test silently.
 
-### Step 4 — Map the CRD field for verification
+### Step 4 — Check the registry field verification will use
 
-`playbooks/verify_feature_flags.yml` → `vars.crd_field_map`
-(`grep -n 'crd_field_map:' playbooks/verify_feature_flags.yml`; 18 entries today):
+Nothing to write here: `setup_feature_verification.yml` builds `crd_field_map` from the
+registry at run time. Every `cli_features` entry with a `k8s_field` maps to that field
+(without `.spec.`) on the CRD its `resource` names in the registry's
+`crd_for_resource` table (ROSAControlPlane, ROSAMachinePool, ROSANetwork).
 
-```yaml
-      my_feature: {crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "myCrdField"}
-```
+So the registry entry from Step 1 must be right:
 
-CRD names in use:
+- `k8s_field` is **exactly** the field the check reads, never a parent of it. Before any
+  check runs, `crd_support.yml` walks this path through every served version of the
+  installed CRD (following `items` for arrays); a parent that exists on a CRD without the
+  field would mark the feature supported, run the check, and report a platform
+  limitation as FAIL.
+- `resource` is a key of `crd_for_resource`.
 
-| Resource | CRD name |
-|---|---|
-| ROSAControlPlane | `rosacontrolplanes.controlplane.cluster.x-k8s.io` |
-| ROSAMachinePool  | `rosamachinepools.infrastructure.cluster.x-k8s.io` |
-| ROSANetwork      | `rosanetworks.infrastructure.cluster.x-k8s.io` |
-
-Use a dotted path (`network.networkType`) when the field is nested;
-`tasks/features/crd_support.yml` walks the full path through every served version of
-the CRD schema, following `items` for arrays. Map **exactly** the field the check
-reads — the registry `k8s_field` without `.spec.` — never a parent of it: a parent
-that exists on a CRD without the field would mark the feature supported, run the
-check, and report a platform limitation as FAIL. `make verify-skills` and
-`tests/test_feature_rescue.py` reject a mismatch.
-
-This map does double duty: before any check runs, `crd_support.yml` uses it to find
-requested features whose field the installed CRD does not define, records them as
-**WARN** (platform limitation) and lists them in `crd_unsupported_features` so their
-CHECK is skipped, and `setup_feature_verification.yml` derives
-the list of valid `--feature` values for verification from its keys plus
-`long_cluster_name`. **A feature absent from this map is rejected as unknown by
-suite 21** — unless it is listed in `externally_verified_features`
-(see `references/variants.md`).
+A feature whose field the installed CRD does not define is recorded as **WARN** and its
+CHECK is skipped (`crd_unsupported_features`). The keys of the built map, plus
+`long_cluster_name`, are the valid suite-21 features: **a feature without a `k8s_field`
+is rejected as unknown by suite 21** — unless it has its own verification playbook
+(registry `playbook:`, see `references/variants.md`). `make verify-skills` checks that
+the map entry can be built.
 
 ### Step 5 — Add the CHECK block
 
@@ -412,11 +401,10 @@ In `tests/test_feature_manager.py`, add a `TestMyFeature` class. The existing
 - **registry and compatibility agree** on `min_version` (only if you added the
   redundant registry copy — see Step 2);
 - **required inputs** — warning when missing, silence when satisfied;
-- **the verification task file exists** at the path the playbook includes, and the
-  feature is in `crd_field_map`. **Nothing in the pytest suite asserts either today** —
-  both are string references that fail only at runtime, so this is the highest-value
-  test you can add. (`make verify-skills FEATURE=my_feature` checks both for one
-  feature; a unit test keeps it checked for everyone.)
+- **the verification task file exists** at the path the playbook includes. It is a
+  string reference that fails only at runtime, so this is the highest-value test you
+  can add. (`make verify-skills FEATURE=my_feature` checks it for one feature; a unit
+  test keeps it checked for everyone.)
 
 If the feature joined a scenario, also add it to `SCENARIO_RENDER_EXPECTATIONS`
 (`grep -n 'SCENARIO_RENDER_EXPECTATIONS' tests/test_feature_manager.py`), and
@@ -458,11 +446,11 @@ AWS money. Report that the dry validation passed and let the user decide.
 - [ ] Group and scenario `description:` updated if the feature joined one
 - [ ] Template conditional in `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` for `4.22` (and any older version dir you deliberately wired — see Step 3)
 - [ ] `5.0` templates byte-identical to `4.22`
-- [ ] `crd_field_map` entry and `CHECK:` include added, guarded by `requested_features_list` and `crd_unsupported_features`
+- [ ] Registry `k8s_field` is the exact field the check reads; `CHECK:` include added, guarded by `requested_features_list` and `crd_unsupported_features`
 - [ ] `tasks/features/verify_<id>.yml` written with block/rescue, input pre-check, CRD + OCM layers, PASS/FAIL messages, `record_feature_result.yml` with `status: passed` as the last block task
 - [ ] Added to `aws_dependent_features` if it uses boto3, and appends to `aws_lookup_failed_features` wherever it tolerates a failed lookup
 - [ ] `docs/features/<feature>.md` written, linking the upstream PR; rows added to **both** README tables
-- [ ] Tests added: render seam, absent-when-unrequested, version gate, min_version agreement, task-file existence, `crd_field_map` membership
+- [ ] Tests added: render seam, absent-when-unrequested, version gate, min_version agreement, task-file existence
 - [ ] Existing tests that this deliberately changes are updated **with a docstring saying why**
 - [ ] All `references/validation.md` commands pass; pytest shows no new failures against the baseline
 - [ ] `make verify-skills FEATURE=<id>` passes, and the feature is **not** added to `KNOWN_GAPS` in `tests/test_skills_md.py` to make it pass

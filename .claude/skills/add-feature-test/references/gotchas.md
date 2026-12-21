@@ -30,7 +30,7 @@ unless it is a universal invariant — the only current example is
 absent the feature is recorded as WARN (platform limitation) and its check is skipped.
 A check that runs and fails is always FAIL — `tasks/verify_feature_rescue.yml` never
 downgrades. If a CRD cannot be read, its features are checked as usual. This only
-works if the feature is in `crd_field_map`; without an entry the check always runs.
+works if the feature has a registry `k8s_field`; without one the check always runs.
 Do not reimplement this logic in a check.
 
 **A brand-new upstream field will WARN, not PASS, and that is correct.** The API
@@ -52,13 +52,10 @@ the failure surfaces 40 minutes later as a verification FAIL. The render test in
 Step 10 exists to catch this, and `make verify-skills FEATURE=<id>` checks that both
 4.22 templates actually read the mapped variable.
 
-**`k8s_field` in the registry is documentation only.** Nothing reads it at runtime —
-keep it accurate for the docs and for `--list-features`, but the field that actually
-drives verification is `crd_field_map` in `playbooks/verify_feature_flags.yml`, and
-the field that actually drives rendering is the `var_map` entry. All three must agree.
-`crd_field_map` must equal `k8s_field` exactly (`make verify-skills` and
-`tests/test_feature_rescue.py` enforce it); the `var_map` side is enforced only by the
-tests you write.
+**`k8s_field` in the registry drives verification.** Suite 21 builds `crd_field_map`
+from it, so it must be exactly the field the check reads. The field that drives
+rendering is the `var_map` entry; that `var_map` and the templates agree is enforced
+only by the tests you write.
 
 **Adding a feature to a group raises that group's version floor.** A scenario is
 valid only on versions where *every* feature is available, so one 4.22 feature makes

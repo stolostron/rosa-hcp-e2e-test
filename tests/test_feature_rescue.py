@@ -9,6 +9,7 @@ The runtime tests run the real task files under ansible-playbook, with a stub
 `oc` on PATH serving fixture CRDs.
 """
 
+import functools
 import json
 import os
 import shutil
@@ -255,10 +256,58 @@ def test_no_mapped_feature_requested_reads_no_crd():
     assert data["oc_calls"] == []
 
 
+REGISTRY = BASE_DIR / "templates/schemas/feature-registry.yml"
+SETUP_TASKS = BASE_DIR / "tasks/features/setup_feature_verification.yml"
+REPORT_TASKS = BASE_DIR / "tasks/features/report_feature_verification.yml"
+
+
+@functools.lru_cache(maxsize=1)
+def _built_field_map():
+    """crd_field_map as setup builds it from the registry, by running the real tasks."""
+    names = (
+        "Load the feature registry",
+        "Build crd_field_map from the feature registry",
+    )
+    tasks = [
+        t for t in yaml.safe_load(SETUP_TASKS.read_text()) if t.get("name") in names
+    ]
+    assert len(tasks) == 2
+    with tempfile.TemporaryDirectory(prefix=".fieldmap-", dir=BASE_DIR) as tmp:
+        return _play(Path(tmp), {}, tasks, ["crd_field_map"], {})["crd_field_map"]
+
+
+@needs_ansible
+def test_field_map_is_built_from_the_registry():
+    """Every --feature with a k8s_field, minus those verified by their own playbook."""
+    registry = yaml.safe_load(REGISTRY.read_text())
+    expected = {
+        f["id"]: {
+            "crd": registry["crd_for_resource"][f["resource"]],
+            "field": f["k8s_field"].removeprefix(".spec."),
+        }
+        for suite in registry["suites"]
+        for f in suite.get("features", [])
+        if f["id"] in registry["cli_features"]
+        and f.get("k8s_field")
+        and not f.get("playbook")
+    }
+    built = _built_field_map()
+    assert built == expected
+    # The parent-path mistake cannot recur: the map is the registry field itself.
+    assert built["default_autoscaling"]["field"] == "defaultMachinePoolSpec.autoscaling"
+    assert "break_glass_credentials" not in built, "verified by its own playbook"
+
+
+def test_playbook_has_no_hand_written_field_map():
+    play = yaml.safe_load(PLAYBOOK.read_text())[0]
+    assert "crd_field_map" not in (play.get("vars") or {})
+
+
+@needs_ansible
 def test_every_mapped_check_is_skipped_when_unsupported():
     """Both guards on each CHECK include: requested, and supported by the CRD."""
     play = yaml.safe_load(PLAYBOOK.read_text())[0]
-    field_map = play["vars"]["crd_field_map"]
+    field_map = _built_field_map()
     tasks = play["tasks"]
     names = [t.get("name", "") for t in tasks]
     support = names.index("Decide which requested features the installed CRDs support")
@@ -382,26 +431,38 @@ def test_long_messages_are_truncated():
     assert len(detail) < 400
 
 
-def test_field_map_names_exactly_the_registry_field():
-    """A parent path would call a CRD without the field "supported".
+@needs_ansible
+def test_source_revision_is_the_repo_commit():
+    """A Prow run clones a branch; the artifact records the commit it ran."""
+    import subprocess
 
-    crd_support.yml treats a feature as supported when its mapped path exists.
-    Mapping defaultMachinePoolSpec for defaultMachinePoolSpec.autoscaling would
-    pass on a CRD without autoscaling, run the check, and report a platform
-    limitation as a FAIL.
-    """
-    registry = yaml.safe_load(
-        (BASE_DIR / "templates/schemas/feature-registry.yml").read_text()
+    task = next(
+        t
+        for t in yaml.safe_load(SETUP_TASKS.read_text())
+        if t.get("name") == "Load the feature registry"
     )
-    k8s_fields = {
-        f["id"]: f.get("k8s_field", "").removeprefix(".spec.")
-        for suite in registry.get("suites", [])
-        for f in suite.get("features", [])
-    }
-    field_map = yaml.safe_load(PLAYBOOK.read_text())[0]["vars"]["crd_field_map"]
-    mismatched = {
-        fid: (m["field"], k8s_fields[fid])
-        for fid, m in field_map.items()
-        if k8s_fields.get(fid) and m["field"] != k8s_fields[fid]
-    }
-    assert not mismatched, f"crd_field_map field != registry k8s_field: {mismatched}"
+    with tempfile.TemporaryDirectory(prefix=".registry-", dir=BASE_DIR) as tmp:
+        data = _play(
+            Path(tmp),
+            {},
+            [task],
+            ["feature_registry", "source_git_sha"],
+            {},
+        )
+    head = subprocess.run(
+        ["git", "-C", str(BASE_DIR), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    assert data["source_git_sha"] == head
+    assert (
+        data["feature_registry"]["version"]
+        == yaml.safe_load(REGISTRY.read_text())["version"]
+    )
+
+
+def test_artifact_records_the_source_revision():
+    text = REPORT_TASKS.read_text()
+    assert 'git_sha: "{{ source_git_sha }}"' in text
+    assert "feature_registry_sha256" not in text

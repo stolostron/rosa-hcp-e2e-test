@@ -21,26 +21,8 @@
     # tolerates a failed lookup appends its own id here. Folded into
     # `aws_unverified_features` by tasks/features/report_feature_verification.yml.
     aws_lookup_failed_features: []
-    crd_field_map:
-      no_cni: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "network.networkType" }
-      byon: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "subnets" }
-      private_network: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "endpointAccess" }
-      external_oidc: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "enableExternalAuthProviders" }
-      fips: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "fips" }
-      etcd_kms: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "etcdEncryptionKMSARN" }
-      cluster_autoscaler_expander: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "autoscaler.expanders" }
-      image_registry: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "clusterRegistryConfig" }
-      disk_size: { crd: "rosamachinepools.infrastructure.cluster.x-k8s.io", field: "volumeSize" }
-      parallel_upgrade: { crd: "rosamachinepools.infrastructure.cluster.x-k8s.io", field: "updateConfig.rollingUpdate" }
-      security_groups: { crd: "rosamachinepools.infrastructure.cluster.x-k8s.io", field: "additionalSecurityGroups" }
-      audit_logging: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "cloudWatchlogForwarder" }
-      proxy_enabled: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "proxy" }
-      default_autoscaling: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "defaultMachinePoolSpec.autoscaling" }
-      spot_market_options: { crd: "rosamachinepools.infrastructure.cluster.x-k8s.io", field: "spotMarketOptions" }
-      domain_prefix: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "domainPrefix" }
-      channel_group: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "channelGroup" }
-      additional_tags: { crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "additionalTags" }
-      availability_zones: { crd: "rosanetworks.infrastructure.cluster.x-k8s.io", field: "availabilityZones" }
+    # crd_field_map is built from the feature registry in
+    # tasks/features/setup_feature_verification.yml.
 
   tasks:
     # ================================================================
@@ -92,12 +74,6 @@
       when:
         - "'etcd_kms' in requested_features_list"
         - "'etcd_kms' not in crd_unsupported_features"
-
-    - name: "CHECK: Cluster Autoscaler Expander"
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_cluster_autoscaler_expander.yml"
-      when:
-        - "'cluster_autoscaler_expander' in requested_features_list"
-        - "'cluster_autoscaler_expander' not in crd_unsupported_features"
 
     - name: "CHECK: Image Registry Config"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_image_registry.yml"
@@ -161,12 +137,6 @@
       when:
         - "'audit_logging' in requested_features_list"
         - "'audit_logging' not in crd_unsupported_features"
-
-    - name: "CHECK: Proxy Configuration"
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_proxy_enabled.yml"
-      when:
-        - "'proxy_enabled' in requested_features_list"
-        - "'proxy_enabled' not in crd_unsupported_features"
 
     - name: "CHECK: Spot Market Options"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_spot_market_options.yml"

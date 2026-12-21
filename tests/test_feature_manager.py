@@ -41,7 +41,7 @@ class TestValidation:
         assert errors == []
 
     def test_multiple_valid_features(self, fm):
-        errors = fm.validate_features(["no_cni", "external_oidc", "cluster_autoscaler_expander"], "4.22")
+        errors = fm.validate_features(["no_cni", "external_oidc", "image_registry"], "4.22")
         assert errors == []
 
     def test_unknown_feature(self, fm):
@@ -329,8 +329,7 @@ class TestFeatureGroups:
 
     def test_resolve_combo_group(self, fm):
         features = fm.resolve_group("day1-combo")
-        assert len(features) == 4
-        assert "cluster_autoscaler_expander" in features
+        assert len(features) == 3
         assert "image_registry" in features
         assert "parallel_upgrade" in features
         assert "disk_size" in features
@@ -1542,7 +1541,6 @@ SCENARIO_RENDER_EXPECTATIONS = {
         ("default_autoscaling", "ROSAControlPlane", "defaultMachinePoolSpec"),
     ],
     "day1-combo": [
-        ("cluster_autoscaler_expander", "ROSAControlPlane", "autoscaler"),
         ("image_registry", "ROSAControlPlane", "clusterRegistryConfig"),
         ("parallel_upgrade", "ROSAMachinePool", "updateConfig"),
         ("disk_size", "ROSAMachinePool", "volumeSize"),
@@ -1735,7 +1733,7 @@ class TestSpotMarketOptions:
         assert not fm.validate_features(["spot"], "4.22")
 
     def test_verification_task_exists_and_is_mapped(self):
-        """The CHECK include and crd_field_map entry are string references.
+        """The CHECK include and the registry entry crd_field_map is built from.
 
         Both fail only at runtime, 40 minutes into a provision, so they are asserted
         here instead.
@@ -1746,4 +1744,14 @@ class TestSpotMarketOptions:
         vff = (root / "playbooks" / "verify_feature_flags.yml").read_text()
         assert "verify_spot_market_options.yml" in vff
         assert "'spot_market_options' in requested_features_list" in vff
-        assert "spot_market_options: { crd: \"rosamachinepools" in vff
+        registry = yaml.safe_load(
+            (root / "templates" / "schemas" / "feature-registry.yml").read_text()
+        )
+        spot = next(
+            f
+            for s in registry["suites"]
+            for f in s.get("features", [])
+            if f["id"] == "spot_market_options"
+        )
+        assert spot["resource"] == "ROSAMachinePool"
+        assert spot["k8s_field"] == ".spec.spotMarketOptions"

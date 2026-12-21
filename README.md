@@ -329,7 +329,6 @@ The framework supports composable Day 1 feature testing via `--feature` CLI flag
 | `--feature image-registry` | Internal image registry config | ROSAControlPlane |
 | `--feature parallel-upgrade` | Parallel node upgrade strategy | ROSAMachinePool |
 | `--feature autoscaling` | Default MachinePool autoscaling | ROSAControlPlane |
-| `--feature autoscaler` | Cluster autoscaler with expander | ROSAControlPlane |
 | `--feature log-forwarding` | Audit log forwarding to CloudWatch | ROSAControlPlane |
 | `--feature byon-vpc` | Pre-existing VPC and subnets instead of ROSANetwork | ROSAControlPlane |
 | `--feature spot` | Run the machine pool on AWS Spot instances | ROSAMachinePool |
@@ -341,7 +340,7 @@ Preset combinations for common test scenarios:
 | Group | Features |
 |-------|----------|
 | `day1-basic` | domain, azs, tags, channel-group, autoscaling |
-| `day1-combo` | autoscaler, image-registry, parallel-upgrade, disk-size |
+| `day1-combo` | image-registry, parallel-upgrade, disk-size |
 | `day1-security` | etcd-kms, fips, security-groups |
 | `day1-networking` | external-oidc, log-forwarding |
 
@@ -378,7 +377,6 @@ Each feature has detailed documentation in [`docs/features/`](docs/features/):
 | Break-Glass Credentials | [break-glass-credentials.md](docs/features/break-glass-credentials.md) |
 | Bring Your Own Network | [byon.md](docs/features/byon.md) |
 | Channel Group | [channel-group.md](docs/features/channel-group.md) |
-| Cluster Autoscaler Expander | [cluster-autoscaler-expander.md](docs/features/cluster-autoscaler-expander.md) |
 | Default Autoscaling | [default-autoscaling.md](docs/features/default-autoscaling.md) |
 | Disk Size | [disk-size.md](docs/features/disk-size.md) |
 | Domain Prefix | [domain-prefix.md](docs/features/domain-prefix.md) |
@@ -751,7 +749,7 @@ outline:
 |---|---|
 | Registry | `templates/schemas/feature-registry.yml` (`var_map`, `cli_aliases`, `cli_features`, the feature entry) and `templates/schemas/version-compatibility.yml` |
 | Templates | `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` under `templates/versions/4.22/features/`, then copied byte-for-byte to `5.0/` |
-| Verification | `crd_field_map` + a `CHECK:` block in `playbooks/verify_feature_flags.yml`, and `tasks/features/verify_<id>.yml` |
+| Verification | registry `k8s_field` (builds `crd_field_map`), a `CHECK:` block in `playbooks/verify_feature_flags.yml`, and `tasks/features/verify_<id>.yml` |
 | Docs and tests | `docs/features/<feature>.md`, both README tables above, and a `TestMyFeature` class in `tests/test_feature_manager.py` |
 
 #### Checking your work

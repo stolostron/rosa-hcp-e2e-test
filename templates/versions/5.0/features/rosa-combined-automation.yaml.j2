@@ -205,13 +205,6 @@ spec:
   etcdEncryptionKMSARN: {{ etcd_encryption_kms_arn }}
 {% endif %}
 
-{% if http_proxy is defined and http_proxy | bool %}
-  proxy:
-    httpProxy: {{ http_proxy_url | default('') }}
-    httpsProxy: {{ https_proxy_url | default('') }}
-    noProxy: {{ no_proxy | default('') }}
-{% endif %}
-
 {% if image_registry_config is defined and image_registry_config | bool %}
   clusterRegistryConfig:
     allowedRegistriesForImport:
@@ -220,12 +213,6 @@ spec:
     registrySources:
       allowedRegistries:
         - "{{ allowed_registry | default('quay.io') }}"
-{% endif %}
-
-{% if cluster_autoscaler_expander is defined and cluster_autoscaler_expander | bool %}
-  autoscaler:
-    expanders:
-      - LeastWaste
 {% endif %}
 
 {% if log_forward_enabled is defined and log_forward_enabled | bool %}

@@ -168,6 +168,12 @@
     feature_verification:
       schema_version: 1
       generated_at: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+      # The test-repo commit this run was taken from: it covers the registry,
+      # the playbook and every check.
+      source:
+        git_sha: "{{ source_git_sha }}"
+      registry:
+        version: "{{ feature_registry.version }}"
       suite: 21-verify-feature-flags
       # Empty when suite 21 is run directly rather than via --scenario.
       scenario: "{{ scenario_name | default('') }}"
