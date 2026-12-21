@@ -238,13 +238,11 @@ spec:
   nodePoolName: {{ (rosa_role_prefix | default(domain_prefix) | default('test'))[:4] | regex_replace('-$', '') }}-np
   instanceType: {{ machine_pool.instance_type | default('m5.xlarge') }}
   version: {{ openshift_version }}
-{% if root_volume_size is defined and root_volume_size %}
-  volumeSize: {{ root_volume_size }}
-{% endif %}
+  volumeSize: {{ root_volume_size | default(300) }}
 {% if parallel_node_upgrade is defined and parallel_node_upgrade | int > 0 %}
   updateConfig:
     rollingUpdate:
-      maxSurge: {{ max_surge | default(1) }}
+      maxSurge: {{ max_surge | default(parallel_node_upgrade) }}
       maxUnavailable: {{ max_unavailable | default(0) }}
 {% endif %}
 {% if additional_security_groups is defined and additional_security_groups %}

@@ -303,7 +303,7 @@ def test_default_autoscaling_ignores_extra_pools():
     assert status == "passed", detail
 
 
-def _check_with(feature, pools, rcp_spec, extra_vars, inputs):
+def _check_with(feature, pools, rcp_spec, extra_vars, inputs, ocm_available=True):
     """Like _check, with extra variables (OCM cluster object, inputs)."""
     data = _run(
         [
@@ -317,10 +317,10 @@ def _check_with(feature, pools, rcp_spec, extra_vars, inputs):
             "requested_features_list": [feature],
             "feature_statuses": {},
             "feature_details": {},
-            "ocm_available": True,
-            "ocm_node_pools_status": 200,
+            "ocm_available": ocm_available,
+            "ocm_node_pools_status": 200 if ocm_available else 0,
             "ocm_rmp_pool_name": POOL_NAME,
-            "ocm_rmp_pools": [],
+            "ocm_rmp_pools": [p for p in pools if p["id"] == POOL_NAME],
             "ocm_default_pools": [
                 p for p in pools if p["id"] in ("workers-0", "workers-1")
             ],
@@ -372,3 +372,240 @@ def test_checks_write_no_fixed_tmp_files():
         p.name for p in FEATURES_DIR.glob("verify_*.yml") if "/tmp/" in p.read_text()
     ]
     assert offenders == []
+
+
+# ----------------------------------------------------------------------------
+# Input -> template -> check agree
+# ----------------------------------------------------------------------------
+
+TEMPLATE_ROOT = BASE_DIR / "templates" / "versions"
+PAIR_TEMPLATES = [
+    TEMPLATE_ROOT / v / "features" / name
+    for v in ("4.21", "4.22", "5.0")
+    for name in ("rosa-controlplane-only.yaml.j2", "rosa-combined-automation.yaml.j2")
+]
+
+
+def test_parallel_upgrade_input_drives_max_surge():
+    """`parallel_node_upgrade: 2` must render maxSurge 2, not the hardcoded 1."""
+    for path in PAIR_TEMPLATES:
+        assert (
+            "maxSurge: {{ max_surge | default(parallel_node_upgrade) }}"
+            in path.read_text()
+        ), path
+
+
+def test_volume_size_is_emitted_explicitly():
+    """The CRD has no server default, so an unset input must still render 300."""
+    for path in PAIR_TEMPLATES:
+        assert (
+            "volumeSize: {{ root_volume_size | default(300) }}" in path.read_text()
+        ), path
+
+
+@needs_ansible
+def test_parallel_upgrade_expects_the_requested_parallelism():
+    pools = [_pool(POOL_NAME, surge=2)]
+    status, _ = _check_with(
+        "parallel_upgrade", pools, {}, {}, {"parallel_node_upgrade": 2}
+    )
+    assert status == "passed"
+    status, detail = _check_with(
+        "parallel_upgrade",
+        [_pool(POOL_NAME, surge=1)],
+        {},
+        {},
+        {"parallel_node_upgrade": 2},
+    )
+    assert status == "failed"
+    assert "maxSurge=2" in detail
+
+
+@needs_ansible
+def test_parallel_upgrade_max_surge_override_wins():
+    status, _ = _check_with(
+        "parallel_upgrade",
+        [_pool(POOL_NAME, surge=3)],
+        {},
+        {},
+        {"parallel_node_upgrade": 2, "max_surge": 3},
+    )
+    assert status == "passed"
+
+
+@needs_ansible
+@pytest.mark.parametrize(
+    "inputs, expected",
+    [
+        # Same precedence as create_rosa_hcp_cluster.yml: domain_prefix, then
+        # name_prefix, then a <prefix>-rosa-hcp cluster name (suite 21's
+        # convention when it only receives cluster_name).
+        ({"domain_prefix": "dom1", "name_prefix": "np1"}, "dom1"),
+        ({"name_prefix": "np1"}, "np1"),
+        ({"cluster_name": "cl1-rosa-hcp"}, "cl1"),
+    ],
+)
+def test_domain_prefix_mirrors_the_provisioning_derivation(inputs, expected):
+    status, _ = _check_with(
+        "domain_prefix", [], {}, {"ocm_cluster": {"domain_prefix": expected}}, inputs
+    )
+    assert status == "passed", expected
+
+
+@needs_ansible
+def test_domain_prefix_fails_on_a_different_value():
+    status, _ = _check_with(
+        "domain_prefix",
+        [],
+        {},
+        {"ocm_cluster": {"domain_prefix": "other"}},
+        {"name_prefix": "np1"},
+    )
+    assert status == "failed"
+
+
+@needs_ansible
+def test_domain_prefix_without_a_requested_value_checks_shape_only():
+    """Provisioning generates test-<random> when neither input is supplied.
+
+    Suite 21 cannot know that value, so a valid one passes without an
+    equality check, but an invalid shape still fails.
+    """
+    status, _ = _check_with(
+        "domain_prefix",
+        [],
+        {},
+        {"ocm_cluster": {"domain_prefix": "test-98765"}},
+        {"cluster_name": "test-rosa-hcp-123456"},
+    )
+    assert status == "passed"
+
+    status, _ = _check_with(
+        "domain_prefix", [], {}, {"ocm_cluster": {"domain_prefix": "x" * 16}}, {}
+    )
+    assert status == "failed"
+
+
+@needs_ansible
+def test_domain_prefix_checks_the_crd_when_ocm_is_unavailable():
+    status, _ = _check_with(
+        "domain_prefix",
+        [],
+        {"domainPrefix": "np1"},
+        {},
+        {"name_prefix": "np1"},
+        ocm_available=False,
+    )
+    assert status == "passed"
+
+    status, _ = _check_with(
+        "domain_prefix",
+        [],
+        {"domainPrefix": "other"},
+        {},
+        {"name_prefix": "np1"},
+        ocm_available=False,
+    )
+    assert status == "failed"
+
+
+@needs_ansible
+def test_image_registry_checks_the_input_that_fills_each_list():
+    rcp_spec = {
+        "clusterRegistryConfig": {
+            "allowedRegistriesForImport": [{"domainName": "import.example.com"}],
+            "registrySources": {"allowedRegistries": ["allowed.example.com"]},
+        }
+    }
+    inputs = {
+        "registry_domain": "import.example.com",
+        "allowed_registry": "allowed.example.com",
+    }
+    status, _ = _check_with(
+        "image_registry", [], rcp_spec, {}, inputs, ocm_available=False
+    )
+    assert status == "passed"
+    # The old check compared registry_domain against allowedRegistries.
+    status, detail = _check_with(
+        "image_registry",
+        [],
+        rcp_spec,
+        {},
+        {
+            "registry_domain": "import.example.com",
+            "allowed_registry": "other.example.com",
+        },
+        ocm_available=False,
+    )
+    assert status == "failed"
+    # The message names the inputs each list is checked against.
+    assert "other.example.com (allowed registries)" in detail
+
+
+@needs_ansible
+def test_additional_tags_cross_checks_custom_tags_in_ocm():
+    rcp_spec = {
+        "additionalTags": {
+            "env": "test",
+            "purpose": "p",
+            "automated": "true",
+            "Team": "PICS",
+        }
+    }
+    tags = {"env": "test", "automated": "true", "Team": "PICS"}
+    status, _ = _check_with(
+        "additional_tags",
+        [],
+        rcp_spec,
+        {"ocm_cluster": {"aws": {"tags": tags}}},
+        {"additional_tags": {"Team": "PICS"}},
+    )
+    assert status == "passed"
+    del tags["Team"]
+    status, detail = _check_with(
+        "additional_tags",
+        [],
+        rcp_spec,
+        {"ocm_cluster": {"aws": {"tags": tags}}},
+        {"additional_tags": {"Team": "PICS"}},
+    )
+    assert status == "failed"
+    # A looped assert reports the task; the rescue records its name.
+    assert "Cross-check custom tags via OCM API" in detail
+
+
+@needs_ansible
+def test_etcd_kms_checks_ocm_uses_the_key():
+    arn = "arn:aws:kms:us-east-1:123456789012:key/abc"
+    inputs = {"etcd_encryption_kms_arn": arn, "boto3_check": {"rc": 1}}
+    status, _ = _check_with(
+        "etcd_kms",
+        [],
+        {},
+        {"ocm_cluster": {"aws": {"etcd_encryption": {"kms_key_arn": arn}}}},
+        inputs,
+    )
+    assert status == "passed"
+    status, detail = _check_with(
+        "etcd_kms",
+        [],
+        {},
+        {
+            "ocm_cluster": {
+                "aws": {
+                    "etcd_encryption": {
+                        "kms_key_arn": "arn:aws:kms:us-east-1:1:key/other"
+                    }
+                }
+            }
+        },
+        inputs,
+    )
+    assert status == "failed"
+    assert "not using the requested key" in detail
+
+
+def test_etcd_kms_boto3_failure_is_reported_not_raised():
+    text = (FEATURES_DIR / "verify_etcd_kms.yml").read_text()
+    assert "failed_when: false" in text
+    assert "KMS describe-key failed" in text

@@ -109,10 +109,10 @@ OCM, AWS side, warned features) and lists `warned_features`.
 | `private_network` | `--feature private` | `.spec.endpointAccess` | Value is `Private` |
 | `external_oidc` | `--feature external-oidc` | `.spec.enableExternalAuthProviders` | `true`, plus `externalAuthProviders` array with issuerURL, audiences, claimMappings |
 | `fips` | `--feature fips` | `.spec.fips` | Value is `Enabled` |
-| `etcd_kms` | `--feature etcd-kms` | `.spec.etcdEncryptionKMSARN` | Non-empty, starts with `arn:aws:kms:`, matches requested ARN if provided |
-| `image_registry` | `--feature image-registry` | `.spec.clusterRegistryConfig` | Structure present with `allowedRegistriesForImport`, `registrySources`, domain matches expected (default: `quay.io`) |
-| `additional_tags` | `--feature tags` | `.spec.additionalTags` | Default tags (env, purpose, automated) present; custom tags match if provided via `-e additional_tags={}` |
-| `domain_prefix` | `--feature domain` | `.spec.domainPrefix` | Non-empty, <= 15 chars, matches expected prefix |
+| `etcd_kms` | `--feature etcd-kms` | `.spec.etcdEncryptionKMSARN` | Non-empty, starts with `arn:aws:kms:`, matches the requested ARN if provided; OCM reports the cluster using that key; the key exists and is Enabled in AWS |
+| `image_registry` | `--feature image-registry` | `.spec.clusterRegistryConfig` | Structure present; `allowedRegistriesForImport` matches `registry_domain` and `registrySources.allowedRegistries` matches `allowed_registry` (both default `quay.io`) |
+| `additional_tags` | `--feature tags` | `.spec.additionalTags` | Default tags (env, purpose, automated) present; custom tags match in the CRD and in OCM `aws.tags` |
+| `domain_prefix` | `--feature domain` | `.spec.domainPrefix` | Non-empty, <= 15 chars, matches `domain_prefix`, else `name_prefix`, else `cluster_name` without the `-rosa-hcp` suffix (how `create_rosa_hcp_cluster.yml` derives it) |
 | `channel_group` | `--feature channel-group` | `.spec.channelGroup` | Valid value (stable, fast, candidate), matches requested |
 | `default_autoscaling` | `--feature autoscaling` | `.spec.defaultMachinePoolSpec.autoscaling` | `minReplicas`/`maxReplicas` match expected (default: 2/4 when enabled, 2/2 otherwise) |
 | `audit_logging` | `--feature log-forwarding` | `.spec.cloudWatchlogForwarder` | Structure present, CloudWatch role ARN and/or log group match if provided |
@@ -122,8 +122,8 @@ OCM, AWS side, warned features) and lists `warned_features`.
 | Feature | CLI Flag | K8s Field | What is Verified |
 |---------|----------|-----------|-----------------|
 | `disk_size` | `--feature disk-size` | `.spec.volumeSize` | Matches requested value (CI default: 500, default: 300) |
-| `parallel_upgrade` | `--feature parallel-upgrade` | `.spec.updateConfig.rollingUpdate` | `maxSurge` and `maxUnavailable` match expected (default: 1/0) |
-| `security_groups` | `--feature security-groups` | `.spec.additionalSecurityGroups` | Non-empty array, matches requested SG IDs if provided |
+| `parallel_upgrade` | `--feature parallel-upgrade` | `.spec.updateConfig.rollingUpdate` | `maxSurge` matches `max_surge`, which defaults to `parallel_node_upgrade` (CI default 2); `maxUnavailable` defaults to 0 |
+| `security_groups` | `--feature security-groups` | `.spec.additionalSecurityGroups` | Non-empty array always; matches the requested SG IDs when provided |
 
 ### ROSANetwork Features
 
