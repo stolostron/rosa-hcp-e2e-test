@@ -58,7 +58,7 @@ def _loop_body(name_prefix):
     raise AssertionError(f"no task found starting with {name_prefix!r}")
 
 
-def _run(body, stub_oc, env_extra, timeout_s=90):
+def _run(body, stub_oc, env_extra, timeout_s=90, shell="sh"):
     """Run a loop body with a stubbed `oc` on PATH. Returns (rc, output, secs)."""
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
@@ -70,7 +70,7 @@ def _run(body, stub_oc, env_extra, timeout_s=90):
         # `aws` is only reached on the ROSANetwork CF-recovery path; stub it so a
         # machine without the AWS CLI behaves the same as one with it.
         aws = bindir / "aws"
-        aws.write_text("#!/bin/sh\necho GONE\nexit 0\n")
+        aws.write_text('#!/bin/sh\n[ -n "$AWS_CALLS_FILE" ] && echo "$@" >> "$AWS_CALLS_FILE"\necho GONE\nexit 0\n')
         aws.chmod(0o755)
 
         script = tmp / "loop.sh"
@@ -95,7 +95,7 @@ def _run(body, stub_oc, env_extra, timeout_s=90):
 
         start = datetime.now()
         proc = subprocess.run(
-            ["sh", str(script)],
+            [shell, str(script)],
             env=env,
             capture_output=True,
             text=True,
@@ -221,3 +221,45 @@ def test_retry_line_matches_the_agent_known_issue_patterns(prefix, kind, _name):
     assert any(
         re.search(p, out, re.IGNORECASE) for p in patterns
     ), f"no known_issues pattern for {kind} matches the loop's output:\n{out}"
+
+
+def test_cloudformation_probe_waits_for_the_first_interval():
+    """The probe is paced by CF_CHECK_INTERVAL from the start of the wait. It must
+    not fire on the first iteration, before the controller has begun the teardown."""
+    with tempfile.TemporaryDirectory() as tmp:
+        calls = Path(tmp) / "aws_calls"
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        _run(
+            _loop_body("Wait for ROSANetwork"),
+            f"""\
+            #!/bin/sh
+            echo '{{"metadata":{{"name":"x","deletionTimestamp":"{now}","finalizers":["x"]}}}}'
+            exit 0
+            """,
+            {"TIMEOUT": "4", "CF_CHECK_INTERVAL": "30", "AWS_CALLS_FILE": str(calls)},
+        )
+        assert not calls.exists(), (
+            "aws was called within the first CF_CHECK_INTERVAL:\n" + calls.read_text()
+        )
+
+
+@needs_jq
+@pytest.mark.skipif(shutil.which("dash") is None, reason="dash is required")
+@pytest.mark.parametrize("prefix,kind,_name", LOOPS)
+def test_stuck_detection_survives_backslashes_under_dash(prefix, kind, _name):
+    """Ansible runs these under /bin/sh, which is dash on Debian/Ubuntu. dash's
+    echo turns a literal \\n in a condition message into a newline, which breaks
+    the JSON and silently disables stuck detection, so the loops must use printf."""
+    rc, out, secs = _run(
+        _loop_body(prefix),
+        """\
+        #!/bin/sh
+        printf '%s\\n' '{"metadata":{"name":"x","deletionTimestamp":"2020-01-01T00:00:00Z","finalizers":["x"]},"status":{"message":"line one\\nline two"}}'
+        exit 0
+        """,
+        {"TIMEOUT": "60", "CF_CHECK_INTERVAL": "9999"},
+        shell="dash",
+    )
+    assert rc == 1 and "status=stuck_deleting" in out, (
+        f"stuck detection did not fire under dash (rc={rc}):\n{out}"
+    )

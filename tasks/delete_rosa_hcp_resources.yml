@@ -234,7 +234,7 @@
         fi
         echo "WARNING: oc get failed unexpectedly (rc=$RC): $OUTPUT" | tee -a "$LOGFILE"
       else
-        DELETION_TS=$(echo "$OUTPUT" | jq -r '.metadata.deletionTimestamp // empty' 2>/dev/null)
+        DELETION_TS=$(printf '%s' "$OUTPUT" | jq -r '.metadata.deletionTimestamp // empty' 2>/dev/null)
         if [ -n "$DELETION_TS" ]; then
           # Portable ISO-8601 -> epoch. GNU and BSD `date` disagree on parsing,
           # so use python3, which ansible already requires. Degrades to 0 (skip
@@ -412,7 +412,9 @@
       PARSE_TS='import sys,datetime;s=sys.stdin.read().strip().replace("Z","+00:00");print(int(datetime.datetime.fromisoformat(s).timestamp()))'
       MAX_CF_RETRIES=3
       CF_RETRY_COUNT=0
-      LAST_CF_CHECK=0
+      # Start the interval from now so the first probe is CF_CHECK_INTERVAL in,
+      # not on the first iteration before the controller has begun the teardown.
+      LAST_CF_CHECK=$START_TIME
 
       while [ "$(date +%s)" -lt "$DEADLINE" ]; do
         ATTEMPT=$((ATTEMPT + 1))
@@ -428,7 +430,7 @@
           fi
           echo "WARNING: oc get failed unexpectedly (rc=$RC): $OUTPUT" | tee -a "$LOGFILE"
         else
-          DELETION_TS=$(echo "$OUTPUT" | jq -r '.metadata.deletionTimestamp // empty' 2>/dev/null)
+          DELETION_TS=$(printf '%s' "$OUTPUT" | jq -r '.metadata.deletionTimestamp // empty' 2>/dev/null)
           if [ -n "$DELETION_TS" ]; then
             DELETION_EPOCH=$(printf '%s' "$DELETION_TS" | python3 -c "$PARSE_TS" 2>/dev/null || echo 0)
             case "$DELETION_EPOCH" in ''|*[!0-9]*) DELETION_EPOCH=0 ;; esac
@@ -772,7 +774,7 @@
         fi
         echo "WARNING: oc get failed unexpectedly (rc=$RC): $OUTPUT" | tee -a "$LOGFILE"
       else
-        DELETION_TS=$(echo "$OUTPUT" | jq -r '.metadata.deletionTimestamp // empty' 2>/dev/null)
+        DELETION_TS=$(printf '%s' "$OUTPUT" | jq -r '.metadata.deletionTimestamp // empty' 2>/dev/null)
         if [ -n "$DELETION_TS" ]; then
           DELETION_EPOCH=$(printf '%s' "$DELETION_TS" | python3 -c "$PARSE_TS" 2>/dev/null || echo 0)
           case "$DELETION_EPOCH" in ''|*[!0-9]*) DELETION_EPOCH=0 ;; esac
