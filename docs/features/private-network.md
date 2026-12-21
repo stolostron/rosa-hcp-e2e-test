@@ -99,20 +99,16 @@ fields appear (ROSANetwork handles everything automatically).
 
 ## Verification
 
-Uses AWS CLI to verify the cluster VPC has no internet-facing load balancers:
+Checked by `tasks/features/verify_private_network.yml`:
 
-```bash
-aws ec2 describe-subnets \
-  --filters "Name=tag:aws:cloudformation:stack-name,Values=<cluster>-rosa-network-stack" \
-  --query 'Subnets[0].VpcId'
-
-aws elbv2 describe-load-balancers \
-  --query "LoadBalancers[?VpcId=='<vpc_id>'].{Name:LoadBalancerName,Scheme:Scheme}"
-```
-
-Asserts:
-- VPC ID resolves from CloudFormation stack (not None/empty)
-- All load balancers in the cluster VPC have `Scheme: internal` (none are `internet-facing`)
+- **Endpoint access:** OCM reports `endpoint_access` `Private` (when OCM is
+  available), or `ROSAControlPlane.spec.endpointAccess` is `Private` (CRD
+  fallback).
+- **AWS** (when boto3 is available): resolves the VPC from the cluster's
+  CloudFormation subnets, or from cluster-tagged instances for BYON, then asserts
+  no internet-facing load balancer sits in that VPC.
+- Without boto3, only the endpoint-access assertions run, and the feature is
+  listed as unverified AWS-side when the VPC cannot be resolved.
 
 ## Files
 

@@ -60,6 +60,13 @@ delete_rosa_hcp_resources.yml
   |-- Delete ROSARoleConfig
 ```
 
+## Verification
+
+Checked by `tasks/features/verify_security_groups.yml`:
+
+- `ROSAMachinePool.spec.additionalSecurityGroups` is set.
+- When `additional_security_groups` is provided, the CRD list matches it exactly.
+
 ## Files
 
 | File | Purpose |

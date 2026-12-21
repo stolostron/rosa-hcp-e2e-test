@@ -41,22 +41,14 @@ spec:
 
 ## Verification
 
-Uses `aws ec2 describe-instances` and `aws ec2 describe-images` to verify
-worker nodes are running a FIPS-enabled AMI:
+Checked by `tasks/features/verify_fips.yml`:
 
-```bash
-aws ec2 describe-instances \
-  --filters "Name=tag:kubernetes.io/cluster/<cluster>,Values=owned" \
-  --region <region> \
-  --query 'Reservations[0].Instances[0].ImageId'
-
-aws ec2 describe-images --image-ids <ami_id> \
-  --region <region> \
-  --query 'Images[0].{Name:Name,Description:Description}'
-```
-
-Asserts:
-- Worker AMI name or description contains `fips`
+- **OCM** (when OCM is available): the cluster reports FIPS enabled; the CRD
+  (`ROSAControlPlane.spec.fips == "Enabled"`) is the fallback when OCM is not.
+- **AWS** (when boto3 is available): worker AMIs are looked up and the result
+  reported. ROSA HCP enables FIPS at cluster level, so a missing `fips` marker in
+  an AMI's name/description is reported, not treated as a failure. Without boto3
+  the AWS side is unchecked and the feature is listed as unverified AWS-side.
 
 ## Related
 
