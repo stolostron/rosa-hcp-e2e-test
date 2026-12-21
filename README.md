@@ -329,7 +329,6 @@ The framework supports composable Day 1 feature testing via `--feature` CLI flag
 | `--feature image-registry` | Internal image registry config | ROSAControlPlane |
 | `--feature parallel-upgrade` | Parallel node upgrade strategy | ROSAMachinePool |
 | `--feature autoscaling` | Default MachinePool autoscaling | ROSAControlPlane |
-| `--feature autoscaler` | Cluster autoscaler with expander | ROSAControlPlane |
 | `--feature log-forwarding` | Audit log forwarding to CloudWatch | ROSAControlPlane |
 | `--feature byon-vpc` | Pre-existing VPC and subnets instead of ROSANetwork | ROSAControlPlane |
 | `--feature spot` | Run the machine pool on AWS Spot instances | ROSAMachinePool |
@@ -341,7 +340,7 @@ Preset combinations for common test scenarios:
 | Group | Features |
 |-------|----------|
 | `day1-basic` | domain, azs, tags, channel-group, autoscaling |
-| `day1-combo` | autoscaler, image-registry, parallel-upgrade, disk-size |
+| `day1-combo` | image-registry, parallel-upgrade, disk-size |
 | `day1-security` | etcd-kms, fips, security-groups |
 | `day1-networking` | external-oidc, log-forwarding |
 
@@ -378,7 +377,6 @@ Each feature has detailed documentation in [`docs/features/`](docs/features/):
 | Break-Glass Credentials | [break-glass-credentials.md](docs/features/break-glass-credentials.md) |
 | Bring Your Own Network | [byon.md](docs/features/byon.md) |
 | Channel Group | [channel-group.md](docs/features/channel-group.md) |
-| Cluster Autoscaler Expander | [cluster-autoscaler-expander.md](docs/features/cluster-autoscaler-expander.md) |
 | Default Autoscaling | [default-autoscaling.md](docs/features/default-autoscaling.md) |
 | Disk Size | [disk-size.md](docs/features/disk-size.md) |
 | Domain Prefix | [domain-prefix.md](docs/features/domain-prefix.md) |
@@ -386,6 +384,7 @@ Each feature has detailed documentation in [`docs/features/`](docs/features/):
 | External OIDC | [external-oidc.md](docs/features/external-oidc.md) |
 | FIPS Mode | [fips.md](docs/features/fips.md) |
 | Image Registry | [image-registry.md](docs/features/image-registry.md) |
+| Long Cluster Name | [long-cluster-name.md](docs/features/long-cluster-name.md) |
 | No CNI | [no-cni.md](docs/features/no-cni.md) |
 | Parallel Upgrade | [parallel-upgrade.md](docs/features/parallel-upgrade.md) |
 | Private Network | [private-network.md](docs/features/private-network.md) |
@@ -601,8 +600,10 @@ counted twice.
 
 Suite 21 writes `test-results/feature-verification.json` **while the cluster is
 still alive** — after the delete stage its observed values cannot be recovered.
-The file records, for every requested feature, whether it passed, failed, or
-warned, plus the resource specs the checks read.
+The file records, for every requested feature, whether it passed, failed,
+warned, or was unverified (no assertion ran), plus the resource specs the
+checks read. Features that were not requested are not checked and are not
+listed.
 
 Two things consume it:
 
@@ -618,11 +619,12 @@ trend one feature across builds:
 ```
 
 A **warned** feature (the installed CRD has no field for it) maps to `skipped`,
-not `failure` — a platform limitation is not an automation defect, and keeping
-the build green while still surfacing the gap is the distinction you need when
-validating a new OpenShift release. If the playbook dies before writing the
-artifact (login failure, timeout), the runner falls back to the single
-playbook-level testcase carrying the raw error.
+not `failure` — a platform limitation is not an automation defect. It was still
+requested and not verified, so it marks the run degraded, which fails the build
+in CI (see `docs/features/automated-feature-verification.md`). An **unverified** feature maps to
+`failure`: no assertion ran, so nothing shows the feature is there. If the
+playbook dies before writing the artifact (login failure, timeout), the runner
+falls back to the single playbook-level testcase carrying the raw error.
 
 ## Contributing
 
@@ -748,7 +750,7 @@ outline:
 |---|---|
 | Registry | `templates/schemas/feature-registry.yml` (`var_map`, `cli_aliases`, `cli_features`, the feature entry) and `templates/schemas/version-compatibility.yml` |
 | Templates | `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` under `templates/versions/4.22/features/`, then copied byte-for-byte to `5.0/` |
-| Verification | `crd_field_map` + a `CHECK:` block in `playbooks/verify_feature_flags.yml`, and `tasks/features/verify_<id>.yml` |
+| Verification | registry `k8s_field` (builds `crd_field_map`), a `CHECK:` block in `playbooks/verify_feature_flags.yml`, and `tasks/features/verify_<id>.yml` |
 | Docs and tests | `docs/features/<feature>.md`, both README tables above, and a `TestMyFeature` class in `tests/test_feature_manager.py` |
 
 #### Checking your work

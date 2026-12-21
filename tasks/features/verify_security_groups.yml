@@ -5,28 +5,29 @@
   vars:
     expected_sgs: "{{ additional_security_groups | default([]) }}"
   block:
-    - name: Assert additionalSecurityGroups match requested
-      ansible.builtin.assert:
-        that:
-          - rmp.spec.additionalSecurityGroups is defined
-          - rmp.spec.additionalSecurityGroups | length > 0
-          - rmp.spec.additionalSecurityGroups | sort == expected_sgs | sort
-        fail_msg: "FAIL: additionalSecurityGroups do not match expected"
-        success_msg: "PASS: additionalSecurityGroups match requested"
-      when: expected_sgs | length > 0
-
-    - name: Assert additionalSecurityGroups exists (no expected list to compare)
+    # Unconditional: the requested list may be empty, but the field must be
+    # applied either way. The exact match runs only when a list was requested.
+    - name: Assert additionalSecurityGroups exists
       ansible.builtin.assert:
         that:
           - rmp.spec.additionalSecurityGroups is defined
           - rmp.spec.additionalSecurityGroups | length > 0
         fail_msg: "FAIL: additionalSecurityGroups not set"
         success_msg: "PASS: additionalSecurityGroups are configured"
-      when: expected_sgs | length == 0
 
-    - name: Count this feature as passed
-      ansible.builtin.set_fact:
-        features_passed: "{{ features_passed | int + 1 }}"
+    - name: Assert additionalSecurityGroups match requested
+      ansible.builtin.assert:
+        that:
+          - rmp.spec.additionalSecurityGroups | sort == expected_sgs | sort
+        fail_msg: "FAIL: additionalSecurityGroups do not match expected"
+        success_msg: "PASS: additionalSecurityGroups match requested"
+      when: expected_sgs | length > 0
+
+    - name: Record this feature as passed
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+      vars:
+        feature_id: security_groups
+        status: passed
   rescue:
     - name: Record the feature failure
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/verify_feature_rescue.yml"

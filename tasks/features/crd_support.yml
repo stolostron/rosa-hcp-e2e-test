@@ -1,0 +1,86 @@
+---
+# Decide, before any check runs, which requested features the installed CRDs
+# can express.
+#
+# The API server drops spec fields its CRD schema does not define, so a
+# feature whose field is missing from the installed CRD can never be applied:
+# its check could only fail. Such a feature is recorded as WARN (a platform
+# limitation) here and its check is not run. Every failure of a check that does
+# run is then a real FAIL; the rescue never has to guess why a check failed.
+#
+# Inputs:  requested_features_list, crd_field_map
+# Outputs: crd_unsupported_features - ids recorded as warned; their CHECK
+#          includes are skipped by `'<id>' not in crd_unsupported_features`
+
+- name: Group requested field paths by CRD
+  ansible.builtin.set_fact:
+    crd_field_paths: >-
+      {{ crd_field_paths | default({}) | combine(
+           {crd_field_map[item].crd: (crd_field_paths | default({})).get(crd_field_map[item].crd, [])
+             + [crd_field_map[item].field]}) }}
+  loop: "{{ requested_features_list | select('in', crd_field_map) | list }}"
+
+# One lookup per CRD, not per feature. The field paths go to jq as data
+# (--argjson), never interpolated into the program. Every served version is
+# searched; `items` is followed for array fields.
+- name: Find requested fields missing from each CRD
+  ansible.builtin.shell:
+    cmd: >-
+      set -o pipefail;
+      oc get crd "$CRD_NAME" -o json |
+      jq -c --argjson paths "$FIELD_PATHS"
+      '[$paths[] as $field
+        | ($field | split(".")) as $path
+        | select([.spec.versions[] | select(.served == true)
+                  | .schema.openAPIV3Schema.properties.spec
+                  | reduce $path[] as $key (.; (.items // .) | .properties[$key]?)
+                  | select(. != null)] | length == 0)
+        | $field]'
+    executable: /bin/bash
+  environment:
+    CRD_NAME: "{{ item.key }}"
+    FIELD_PATHS: "{{ item.value | to_json }}"
+  loop: "{{ crd_field_paths | default({}) | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: crd_missing_fields
+  failed_when: false
+  changed_when: false
+
+# A CRD that could not be read leaves support unknown. Its features are
+# checked as usual, so a failure there is a FAIL rather than a WARN.
+- name: Warn about CRDs whose schema could not be read
+  ansible.builtin.debug:
+    msg: >-
+      WARN: could not read CRD {{ item.item.key }} (rc={{ item.rc }}); checking
+      {{ item.item.value | join(', ') }} without knowing whether the CRD supports them
+  loop: "{{ crd_missing_fields.results | default([]) | rejectattr('rc', 'equalto', 0) | list }}"
+  loop_control:
+    label: "{{ item.item.key }}"
+
+- name: Start with no unsupported features
+  ansible.builtin.set_fact:
+    crd_unsupported_features: []
+
+# Matched per feature against its own CRD's missing fields, so a field name
+# missing from one CRD never marks a feature of another CRD unsupported.
+- name: List requested features the installed CRDs cannot express
+  ansible.builtin.set_fact:
+    crd_unsupported_features: "{{ crd_unsupported_features + [item] }}"
+  loop: "{{ requested_features_list | select('in', crd_field_map) | list }}"
+  when: crd_field_map[item].field in missing_by_crd.get(crd_field_map[item].crd, [])
+  vars:
+    readable: "{{ crd_missing_fields.results | default([]) | selectattr('rc', 'equalto', 0) | list }}"
+    missing_by_crd: >-
+      {{ dict(readable | map(attribute='item.key')
+              | zip(readable | map(attribute='stdout') | map('from_json'))) }}
+
+- name: Record unsupported features as a platform limitation
+  ansible.builtin.include_tasks: record_feature_result.yml
+  vars:
+    feature_id: "{{ item }}"
+    status: warned
+    detail: >-
+      CRD {{ crd_field_map[item].crd }} has no field spec.{{ crd_field_map[item].field }},
+      so the feature cannot be applied on this CAPA version; check not run
+  loop: "{{ crd_unsupported_features }}"

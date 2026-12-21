@@ -3,7 +3,21 @@
 
 - name: Verify Domain Prefix
   vars:
-    expected_prefix: "{{ domain_prefix | default(name_prefix | default(cluster_name | regex_replace('-rosa-hcp$', ''))) }}"
+    # Mirror how the cluster was provisioned. create_rosa_hcp_cluster.yml:
+    #   domain_prefix set -> use it
+    #   name_prefix set   -> domain_prefix = name_prefix
+    #   neither, and cluster_name is <prefix>-rosa-hcp -> recover <prefix>
+    #     (suite 21 may only receive cluster_name in this form)
+    # With neither input the playbook generates domain_prefix test-<random>,
+    # which suite 21 cannot know, so only the field's shape is checked.
+    derived_from_cluster_name: >-
+      {{ (cluster_name | default('')) is search('-rosa-hcp$') }}
+    expected_prefix: >-
+      {{ (domain_prefix | default('', true))
+         or (name_prefix | default('', true))
+         or ((cluster_name | regex_replace('-rosa-hcp$', ''))
+             if derived_from_cluster_name | bool else '') }}
+    has_expected_prefix: "{{ (expected_prefix | length) > 0 }}"
   block:
     - name: Assert domainPrefix via OCM
       ansible.builtin.assert:
@@ -11,10 +25,19 @@
           - ocm_cluster.domain_prefix is defined
           - ocm_cluster.domain_prefix | length > 0
           - ocm_cluster.domain_prefix | length <= 15
-          - ocm_cluster.domain_prefix == expected_prefix
-        fail_msg: "FAIL: OCM domain_prefix does not match expected"
-        success_msg: "PASS: OCM confirms domain_prefix matches expected"
+        fail_msg: "FAIL: OCM domain_prefix is missing or longer than 15 characters"
+        success_msg: "PASS: OCM confirms domain_prefix is set"
       when: ocm_available
+
+    - name: Assert domainPrefix matches the requested value via OCM
+      ansible.builtin.assert:
+        that:
+          - ocm_cluster.domain_prefix == expected_prefix
+        fail_msg: "FAIL: OCM domain_prefix {{ ocm_cluster.domain_prefix }} != requested {{ expected_prefix }}"
+        success_msg: "PASS: OCM confirms domain_prefix matches the requested value"
+      when:
+        - ocm_available
+        - has_expected_prefix | bool
 
     - name: Assert domainPrefix via CRD (fallback)
       ansible.builtin.assert:
@@ -22,14 +45,25 @@
           - rcp.spec.domainPrefix is defined
           - rcp.spec.domainPrefix | length > 0
           - rcp.spec.domainPrefix | length <= 15
-          - rcp.spec.domainPrefix == expected_prefix
-        fail_msg: "FAIL: domainPrefix does not match expected"
-        success_msg: "PASS: domainPrefix matches expected (CRD fallback)"
+        fail_msg: "FAIL: domainPrefix is missing or longer than 15 characters"
+        success_msg: "PASS: domainPrefix is set (CRD fallback)"
       when: not ocm_available
 
-    - name: Count this feature as passed
-      ansible.builtin.set_fact:
-        features_passed: "{{ features_passed | int + 1 }}"
+    - name: Assert domainPrefix matches the requested value via CRD (fallback)
+      ansible.builtin.assert:
+        that:
+          - rcp.spec.domainPrefix == expected_prefix
+        fail_msg: "FAIL: domainPrefix {{ rcp.spec.domainPrefix }} != requested {{ expected_prefix }}"
+        success_msg: "PASS: domainPrefix matches the requested value (CRD fallback)"
+      when:
+        - not ocm_available
+        - has_expected_prefix | bool
+
+    - name: Record this feature as passed
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+      vars:
+        feature_id: domain_prefix
+        status: passed
   rescue:
     - name: Record the feature failure
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/verify_feature_rescue.yml"

@@ -1288,9 +1288,11 @@ class TestSuiteRunner:
 
         cases = []
 
-        # A degraded run verified only the CRD side of every feature. Without a
+        # A degraded run did not verify everything it was asked to: OCM was
+        # unavailable, the AWS side of a feature was not checked, or a requested
+        # feature was warned (the installed CRD cannot express it). Without a
         # testcase of its own that fact lives in a debug line nobody reads, and
-        # the build goes green on half the evidence. Failed under CI (matching
+        # the build goes green on partial evidence. Failed under CI (matching
         # the playbook, which also fails there), skipped locally so offline runs
         # stay usable while still showing up in the report.
         env = feature_data.get("environment") or {}
@@ -1298,16 +1300,16 @@ class TestSuiteRunner:
         # templated scalar only survives as a real bool because ansible-core
         # special-cases "True"/"False". Under jinja2_native it becomes the
         # string "False", which is truthy — every CI build would then grow a
-        # spurious ocm_reachability failure on a perfectly healthy run.
+        # spurious verification_degraded failure on a perfectly healthy run.
         if env.get("degraded") is True:
             reason = str(
                 env.get("degraded_reason")
-                or "Verification ran without OCM; CRD side only"
+                or "Verification ran degraded; see the feature verification artifact"
             ).strip()
             cases.append(
                 {
                     "classname": "FeatureVerification",
-                    "name": "ocm_reachability",
+                    "name": "verification_degraded",
                     "time": 0.0,
                     "outcome": "failed" if _in_ci() else "skipped",
                     "message": reason,
@@ -1318,18 +1320,25 @@ class TestSuiteRunner:
         for index, feat in enumerate(features):
             if not isinstance(feat, dict):
                 continue
-            status = feat.get("status", "passed")
+            # Fail closed on a missing status: a feature entry without a
+            # recorded outcome means no assertion ran, which is exactly the
+            # case a green testcase must not hide.
+            status = feat.get("status", "unverified")
             detail = feat.get("detail", "")
             if status == "failed":
                 outcome = "failed"
                 message = (
                     detail or "Feature was requested but not found in the cluster spec"
                 )
+            elif status == "unverified":
+                outcome = "failed"
+                message = f"UNVERIFIED: {detail or 'no assertion ran for this feature'}"
             elif status == "warned":
                 # A warn means the installed CRD has no field for this feature —
-                # a platform limitation, not our bug. JUnit 'skipped' keeps the
-                # build green while still surfacing it per feature, which is
-                # exactly the distinction you need on a new OpenShift release.
+                # a platform limitation, not a failure of the feature, so its own
+                # testcase is 'skipped'. The run still did not verify it, so the
+                # playbook marks the run degraded: under CI the
+                # verification_degraded testcase fails and the build is red.
                 outcome = "skipped"
                 message = (
                     detail
@@ -2037,7 +2046,10 @@ Examples:
             print(f"{Colors.RED}Error: {e}{Colors.ENDC}")
             return 1
 
-        resolved = [fm.resolve_alias(f) for f in args.features]
+        # De-duplicated after alias resolution: an alias and its feature id are
+        # different strings, so `--feature private --feature-group
+        # day1-networking` names private_network twice until both are resolved.
+        resolved = list(dict.fromkeys(fm.resolve_alias(f) for f in args.features))
         resolved = fm.auto_resolve_deps(resolved)
 
         # Read default version from vars.yml if not specified via -e
@@ -2070,7 +2082,8 @@ Examples:
         extra_vars = {**feature_vars, **scenario_extra_vars, **extra_vars}
 
         print(
-            f"\n{Colors.CYAN}Features enabled: {', '.join(args.features)}{Colors.ENDC}"
+            # The resolved ids, as passed to the playbook, not the raw aliases.
+            f"\n{Colors.CYAN}Features enabled: {', '.join(resolved)}{Colors.ENDC}"
         )
         if set(resolved) != set(fm.resolve_alias(f) for f in args.features):
             auto_added = set(resolved) - set(fm.resolve_alias(f) for f in args.features)

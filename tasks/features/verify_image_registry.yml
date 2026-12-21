@@ -3,7 +3,11 @@
 
 - name: Verify Image Registry Config
   vars:
+    # The template fills allowedRegistriesForImport from registry_domain and
+    # registrySources.allowedRegistries from allowed_registry; each input is
+    # checked against the list it drives.
     expected_domain: "{{ registry_domain | default('quay.io') }}"
+    expected_allowed: "{{ allowed_registry | default('quay.io') }}"
   block:
     - name: Assert registry config via OCM
       ansible.builtin.assert:
@@ -16,8 +20,13 @@
             | selectattr('domain_name', 'defined')
             | selectattr('domain_name', 'equalto', expected_domain)
             | list | length > 0
-        fail_msg: "FAIL: OCM registry_config does not include expected domain"
-        success_msg: "PASS: OCM confirms registry config includes expected domain"
+          - ocm_cluster.registry_config.registry_sources is defined
+          - ocm_cluster.registry_config.registry_sources.allowed_registries is defined
+          - expected_allowed in ocm_cluster.registry_config.registry_sources.allowed_registries
+        fail_msg: >-
+          FAIL: OCM registry_config does not include {{ expected_domain }} (import)
+          and {{ expected_allowed }} (allowed registries)
+        success_msg: "PASS: OCM confirms registry config includes {{ expected_domain }} and {{ expected_allowed }}"
       when: ocm_available
 
     - name: Assert clusterRegistryConfig via CRD (fallback)
@@ -26,16 +35,25 @@
           - rcp.spec.clusterRegistryConfig is defined
           - rcp.spec.clusterRegistryConfig.allowedRegistriesForImport is defined
           - rcp.spec.clusterRegistryConfig.allowedRegistriesForImport | length > 0
+          - >-
+            rcp.spec.clusterRegistryConfig.allowedRegistriesForImport
+            | selectattr('domainName', 'defined')
+            | selectattr('domainName', 'equalto', expected_domain)
+            | list | length > 0
           - rcp.spec.clusterRegistryConfig.registrySources is defined
           - rcp.spec.clusterRegistryConfig.registrySources.allowedRegistries is defined
-          - expected_domain in (rcp.spec.clusterRegistryConfig.registrySources.allowedRegistries | default([]))
-        fail_msg: "FAIL: clusterRegistryConfig does not include expected domain"
-        success_msg: "PASS: clusterRegistryConfig includes expected domain (CRD fallback)"
+          - expected_allowed in (rcp.spec.clusterRegistryConfig.registrySources.allowedRegistries | default([]))
+        fail_msg: >-
+          FAIL: clusterRegistryConfig does not include {{ expected_domain }} (import)
+          and {{ expected_allowed }} (allowed registries)
+        success_msg: "PASS: clusterRegistryConfig includes {{ expected_domain }} and {{ expected_allowed }} (CRD fallback)"
       when: not ocm_available
 
-    - name: Count this feature as passed
-      ansible.builtin.set_fact:
-        features_passed: "{{ features_passed | int + 1 }}"
+    - name: Record this feature as passed
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/record_feature_result.yml"
+      vars:
+        feature_id: image_registry
+        status: passed
   rescue:
     - name: Record the feature failure
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/verify_feature_rescue.yml"

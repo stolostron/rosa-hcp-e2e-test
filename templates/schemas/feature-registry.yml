@@ -11,6 +11,14 @@
 
 version: "1.0"
 
+# The CRD each feature `resource` lives on. Suite 21 builds crd_field_map from
+# this table and each --feature's k8s_field (setup_feature_verification.yml);
+# scripts/verify_skills_md.py reads it too.
+crd_for_resource:
+  ROSAControlPlane: rosacontrolplanes.controlplane.cluster.x-k8s.io
+  ROSAMachinePool: rosamachinepools.infrastructure.cluster.x-k8s.io
+  ROSANetwork: rosanetworks.infrastructure.cluster.x-k8s.io
+
 # Feature variable mapping: feature_id -> playbook extra_var name
 # Used when resolving --feature flags into playbook arguments.
 var_map:
@@ -25,14 +33,12 @@ var_map:
   # instance_type: not in var_map — template uses machine_pool.instance_type (nested), not a flat extra var
   disk_size: root_volume_size
   no_cni: no_cni
-  proxy_enabled: http_proxy
   external_oidc: external_oidc
   # break_glass_credentials: action-type feature with its own playbook, no template var to map
   image_registry: image_registry_config
   parallel_upgrade: parallel_node_upgrade
   security_groups: additional_security_groups
   default_autoscaling: default_autoscaling
-  cluster_autoscaler_expander: cluster_autoscaler_expander
   audit_logging: log_forward_enabled
   fips: fips
 
@@ -45,14 +51,12 @@ cli_aliases:
   external-oidc: external_oidc
   break-glass: break_glass_credentials
   etcd-kms: etcd_kms
-  proxy: proxy_enabled
   tags: additional_tags
   domain: domain_prefix
   channel-group: channel_group
   disk-size: disk_size
   azs: availability_zones
   byon-vpc: byon
-  autoscaler: cluster_autoscaler_expander
   log-forwarding: audit_logging
   parallel-upgrade: parallel_upgrade
   image-registry: image_registry
@@ -64,7 +68,6 @@ cli_aliases:
 #
 # Excluded from CLI (with reason):
 # instance_type: template uses machine_pool.instance_type (nested), not settable via flat extra var
-# proxy_enabled: requires http_proxy_url/https_proxy_url/no_proxy inputs not wired through feature manager
 # sts: always enabled, not user-toggleable
 # identity_provider: Day2 feature, configured post-creation
 # machine_pool_autoscaling: managed via separate machinepool suites (27/28)
@@ -88,7 +91,6 @@ cli_features:
   - image_registry
   - parallel_upgrade
   - security_groups
-  - cluster_autoscaler_expander
   - audit_logging
   - fips
   - default_autoscaling
@@ -100,6 +102,8 @@ dependencies:
     - private_network
   break_glass_credentials:
     - external_oidc
+  # ROSA turns on etcd encryption when FIPS is enabled, and on HCP etcd
+  # encryption needs a customer KMS key, so fips requires etcd_kms.
   fips:
     - etcd_kms
 
@@ -122,7 +126,6 @@ feature_groups:
   day1-combo:
     description: "Non-default Day1 features (does NOT include day1-basic; combine with --feature-group day1-basic if you want both)"
     features:
-      - cluster_autoscaler_expander
       - image_registry
       - parallel_upgrade
       - disk_size
@@ -198,7 +201,7 @@ scenarios:
     estimated_minutes: 75
 
   day1-combo:
-    description: "Non-default Day1 features: autoscaler expander, image registry, parallel upgrade, disk size"
+    description: "Non-default Day1 features: image registry, parallel upgrade, disk size"
     feature_group: day1-combo
     estimated_minutes: 75
 
@@ -430,16 +433,6 @@ suites:
         k8s_field: ".spec.updateConfig.rollingUpdate"
         resource: ROSAMachinePool
 
-      - id: cluster_autoscaler_expander
-        name: Cluster Autoscaler with Expander
-        description: Enable cluster autoscaler with expander strategy
-        type: boolean
-        mutable: true
-        applies_to: [create, apply]
-        default: false
-        k8s_field: ".spec.autoscaler.expanders"
-        resource: ROSAControlPlane
-
   - id: version-lifecycle
     name: Version & Lifecycle
     description: Cluster version management and upgrade operations
@@ -563,7 +556,7 @@ suites:
 
   - id: network-connectivity
     name: Network & Connectivity
-    description: "CNI, proxy, and network configuration"
+    description: "CNI and network configuration"
     category: Networking
     phase: Day1
     features:
@@ -577,16 +570,6 @@ suites:
         k8s_field: ".spec.network.networkType"
         resource: ROSAControlPlane
         min_version: "4.19"
-
-      - id: proxy_enabled
-        name: Proxy Enabled
-        description: Route cluster traffic through HTTP/HTTPS proxy
-        type: boolean
-        mutable: true
-        applies_to: [create, apply]
-        default: false
-        k8s_field: ".spec.proxy"
-        resource: ROSAControlPlane
 
   - id: storage-registry
     name: Storage & Registry

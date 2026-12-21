@@ -205,13 +205,6 @@ spec:
   etcdEncryptionKMSARN: {{ etcd_encryption_kms_arn }}
 {% endif %}
 
-{% if http_proxy is defined and http_proxy | bool %}
-  proxy:
-    httpProxy: {{ http_proxy_url | default('') }}
-    httpsProxy: {{ https_proxy_url | default('') }}
-    noProxy: {{ no_proxy | default('') }}
-{% endif %}
-
 {% if image_registry_config is defined and image_registry_config | bool %}
   clusterRegistryConfig:
     allowedRegistriesForImport:
@@ -220,12 +213,6 @@ spec:
     registrySources:
       allowedRegistries:
         - "{{ allowed_registry | default('quay.io') }}"
-{% endif %}
-
-{% if cluster_autoscaler_expander is defined and cluster_autoscaler_expander | bool %}
-  autoscaler:
-    expanders:
-      - LeastWaste
 {% endif %}
 
 {% if log_forward_enabled is defined and log_forward_enabled | bool %}
@@ -303,13 +290,11 @@ spec:
   nodePoolName: {{ (rosa_role_prefix | default(domain_prefix) | default('test'))[:4] | regex_replace('-$', '') }}-np
   instanceType: {{ machine_pool.instance_type | default('m5.xlarge') }}
   version: {{ rcp_version | default(openshift_version) }}
-{% if root_volume_size is defined and root_volume_size %}
-  volumeSize: {{ root_volume_size }}
-{% endif %}
+  volumeSize: {{ root_volume_size | default(300) }}
 {% if parallel_node_upgrade is defined and parallel_node_upgrade | int > 0 %}
   updateConfig:
     rollingUpdate:
-      maxSurge: {{ max_surge | default(1) }}
+      maxSurge: {{ max_surge | default(parallel_node_upgrade) }}
       maxUnavailable: {{ max_unavailable | default(0) }}
 {% endif %}
 {% if additional_security_groups is defined and additional_security_groups %}

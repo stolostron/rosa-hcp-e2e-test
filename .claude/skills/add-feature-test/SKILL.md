@@ -121,15 +121,17 @@ A feature flows through four layers. A complete feature test touches all four.
       │                      No change needed unless the feature needs an AWS resource created first.
       ▼
   ④ VERIFY                   playbooks/verify_feature_flags.yml     (suite 21)
-     crd_field_map entry →   my_feature: {crd: rosacontrolplanes…, field: myCrdField}
-     CHECK include →         when: "'my_feature' in requested_features_list"
+     crd_field_map →         built from the registry k8s_field + resource (no edit)
+     CHECK include →         when: ["'my_feature' in requested_features_list",
+                                    "'my_feature' not in crd_unsupported_features"]
      the check itself →      tasks/features/verify_my_feature.yml   (block / rescue)
      result →                tasks/features/report_feature_verification.yml
                              → test-results/feature-verification.json → one JUnit case per feature
 ```
 
 Key invariant: **a feature that was not requested means SKIP, never FAIL.** Every
-check is guarded by `when: "'<id>' in requested_features_list"`, and
+check is guarded by `when: "'<id>' in requested_features_list"` (and, if it has a
+`crd_field_map` entry, by `"'<id>' not in crd_unsupported_features"`), and
 `requested_features` is produced by `FeatureManager.resolve_to_extra_vars()`
 (`grep -n 'def resolve_to_extra_vars' feature_manager.py`) from the `--feature` flags.
 
@@ -265,33 +267,28 @@ writes `{}` and lets the API server fill in a default, the value verification co
 against is one nobody in this repo chose, and a change to the upstream default breaks
 the test silently.
 
-### Step 4 — Map the CRD field for verification
+### Step 4 — Check the registry field verification will use
 
-`playbooks/verify_feature_flags.yml` → `vars.crd_field_map`
-(`grep -n 'crd_field_map:' playbooks/verify_feature_flags.yml`; 18 entries today):
+Nothing to write here: `setup_feature_verification.yml` builds `crd_field_map` from the
+registry at run time. Every `cli_features` entry with a `k8s_field` maps to that field
+(without `.spec.`) on the CRD its `resource` names in the registry's
+`crd_for_resource` table (ROSAControlPlane, ROSAMachinePool, ROSANetwork).
 
-```yaml
-      my_feature: {crd: "rosacontrolplanes.controlplane.cluster.x-k8s.io", field: "myCrdField"}
-```
+So the registry entry from Step 1 must be right:
 
-CRD names in use:
+- `k8s_field` is **exactly** the field the check reads, never a parent of it. Before any
+  check runs, `crd_support.yml` walks this path through every served version of the
+  installed CRD (following `items` for arrays); a parent that exists on a CRD without the
+  field would mark the feature supported, run the check, and report a platform
+  limitation as FAIL.
+- `resource` is a key of `crd_for_resource`.
 
-| Resource | CRD name |
-|---|---|
-| ROSAControlPlane | `rosacontrolplanes.controlplane.cluster.x-k8s.io` |
-| ROSAMachinePool  | `rosamachinepools.infrastructure.cluster.x-k8s.io` |
-| ROSANetwork      | `rosanetworks.infrastructure.cluster.x-k8s.io` |
-
-Use a dotted path (`network.networkType`) when the field is nested; the rescue path
-splits on `.` and schema-checks only the first segment.
-
-This map does double duty: the rescue path uses it to distinguish "CRD does not
-support this field yet" (**WARN**, platform limitation) from "CRD supports it but the
-value is missing" (**FAIL**, real bug), and `setup_feature_verification.yml` derives
-the list of valid `--feature` values for verification from its keys plus
-`long_cluster_name`. **A feature absent from this map is rejected as unknown by
-suite 21** — unless it is listed in `externally_verified_features`
-(see `references/variants.md`).
+A feature whose field the installed CRD does not define is recorded as **WARN** and its
+CHECK is skipped (`crd_unsupported_features`). The keys of the built map, plus
+`long_cluster_name`, are the valid suite-21 features: **a feature without a `k8s_field`
+is rejected as unknown by suite 21** — unless it has its own verification playbook
+(registry `playbook:`, see `references/variants.md`). `make verify-skills` checks that
+the map entry can be built.
 
 ### Step 5 — Add the CHECK block
 
@@ -301,8 +298,13 @@ registry order:
 ```yaml
     - name: "CHECK: My Feature"
       ansible.builtin.include_tasks: "{{ playbook_dir }}/../tasks/features/verify_my_feature.yml"
-      when: "'my_feature' in requested_features_list"
+      when:
+        - "'my_feature' in requested_features_list"
+        - "'my_feature' not in crd_unsupported_features"
 ```
+
+The second guard skips the check when the installed CRD cannot express the feature;
+`crd_support.yml` has already recorded it as WARN.
 
 ### Step 6 — Write the verification task
 
@@ -319,10 +321,17 @@ never configured, and no unit test reaches them.
 - for a **ROSAControlPlane** feature: OCM assertion guarded by `when: ocm_available`,
   CRD assertion guarded by `when: not ocm_available` (CRD is the *fallback*);
 - for a **ROSAMachinePool** feature: CRD assertion unconditional against `rmp`, plus
-  an OCM cross-check via `GET /clusters/{id}/node_pools` — the cluster object OCM
-  returns for `?search=` does not carry node-pool fields. See `verify_disk_size.yml`;
+  an OCM cross-check of the cluster's own pool (`ocm_rmp_pools`, queried once in setup
+  from `GET /clusters/{id}/node_pools` and selected by `rmp.spec.nodePoolName`) — the
+  cluster object OCM returns does not carry node-pool fields. See `verify_disk_size.yml`;
 - every assert has both `fail_msg: "FAIL: …"` and `success_msg: "PASS: …"`;
-- last task of the block increments `features_passed`;
+- last task of the block includes `tasks/features/record_feature_result.yml` with
+  `feature_id` and `status: passed`. The report only counts a feature as passed
+  when it has this record, and the block must not reach it without running an
+  assertion: keep one assertion unconditional, record `status: unverified` on the
+  path with no data source, or use exactly the `when: ocm_available` /
+  `when: not ocm_available` pair above. `tests/test_feature_verification_status.py`
+  accepts only those shapes;
 - `rescue:` includes `tasks/verify_feature_rescue.yml` with `feature_id` and
   `fail_detail` — never hand-roll the fail/warn accounting.
 
@@ -392,11 +401,10 @@ In `tests/test_feature_manager.py`, add a `TestMyFeature` class. The existing
 - **registry and compatibility agree** on `min_version` (only if you added the
   redundant registry copy — see Step 2);
 - **required inputs** — warning when missing, silence when satisfied;
-- **the verification task file exists** at the path the playbook includes, and the
-  feature is in `crd_field_map`. **Nothing in the pytest suite asserts either today** —
-  both are string references that fail only at runtime, so this is the highest-value
-  test you can add. (`make verify-skills FEATURE=my_feature` checks both for one
-  feature; a unit test keeps it checked for everyone.)
+- **the verification task file exists** at the path the playbook includes. It is a
+  string reference that fails only at runtime, so this is the highest-value test you
+  can add. (`make verify-skills FEATURE=my_feature` checks it for one feature; a unit
+  test keeps it checked for everyone.)
 
 If the feature joined a scenario, also add it to `SCENARIO_RENDER_EXPECTATIONS`
 (`grep -n 'SCENARIO_RENDER_EXPECTATIONS' tests/test_feature_manager.py`), and
@@ -438,11 +446,11 @@ AWS money. Report that the dry validation passed and let the user decide.
 - [ ] Group and scenario `description:` updated if the feature joined one
 - [ ] Template conditional in `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` for `4.22` (and any older version dir you deliberately wired — see Step 3)
 - [ ] `5.0` templates byte-identical to `4.22`
-- [ ] `crd_field_map` entry and `CHECK:` include added, guarded by `requested_features_list`
-- [ ] `tasks/features/verify_<id>.yml` written with block/rescue, input pre-check, CRD + OCM layers, PASS/FAIL messages, `features_passed` increment
+- [ ] Registry `k8s_field` is the exact field the check reads; `CHECK:` include added, guarded by `requested_features_list` and `crd_unsupported_features`
+- [ ] `tasks/features/verify_<id>.yml` written with block/rescue, input pre-check, CRD + OCM layers, PASS/FAIL messages, `record_feature_result.yml` with `status: passed` as the last block task
 - [ ] Added to `aws_dependent_features` if it uses boto3, and appends to `aws_lookup_failed_features` wherever it tolerates a failed lookup
 - [ ] `docs/features/<feature>.md` written, linking the upstream PR; rows added to **both** README tables
-- [ ] Tests added: render seam, absent-when-unrequested, version gate, min_version agreement, task-file existence, `crd_field_map` membership
+- [ ] Tests added: render seam, absent-when-unrequested, version gate, min_version agreement, task-file existence
 - [ ] Existing tests that this deliberately changes are updated **with a docstring saying why**
 - [ ] All `references/validation.md` commands pass; pytest shows no new failures against the baseline
 - [ ] `make verify-skills FEATURE=<id>` passes, and the feature is **not** added to `KNOWN_GAPS` in `tests/test_skills_md.py` to make it pass

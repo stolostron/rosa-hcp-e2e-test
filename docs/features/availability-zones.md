@@ -94,19 +94,14 @@ Each AZ gets:
 
 ## Verification
 
-Uses `aws ec2 describe-subnets` to verify subnets created by the
-CloudFormation stack span the expected availability zones:
+Checked by `tasks/features/verify_availability_zones.yml`:
 
-```bash
-aws ec2 describe-subnets \
-  --filters "Name=tag:aws:cloudformation:stack-name,Values=<cluster>-rosa-network-stack" \
-  --region <region> \
-  --query 'Subnets[].AvailabilityZone'
-```
-
-Asserts:
-- Subnet AZ count matches the requested `availability_zone_count` (default: 2)
-- All AZs belong to the expected AWS region
+- **OCM** (when OCM is available): the cluster reports the expected number of
+  availability zones (`nodes.availability_zones`).
+- **ROSANetwork** (`rnet`): the spec lists the expected number of zones, and the
+  status has the expected number of subnet pairs.
+- When neither OCM nor a ROSANetwork is available there is no data source, so the
+  check records **UNVERIFIED** rather than passing.
 
 ## Related
 

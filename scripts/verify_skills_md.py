@@ -47,11 +47,10 @@ BASE = Path(__file__).resolve().parent.parent
 TEMPLATE_VERSIONS = ("4.22", "5.0")
 TEMPLATES = ("rosa-controlplane-only.yaml.j2", "rosa-combined-automation.yaml.j2")
 NETWORK_TEMPLATE = "rosa-network-config.yaml.j2"
-CRD_FOR_RESOURCE = {
-    "ROSAControlPlane": "rosacontrolplanes.controlplane.cluster.x-k8s.io",
-    "ROSAMachinePool": "rosamachinepools.infrastructure.cluster.x-k8s.io",
-    "ROSANetwork": "rosanetworks.infrastructure.cluster.x-k8s.io",
-}
+# The same table suite 21 builds crd_field_map from.
+CRD_FOR_RESOURCE = yaml.safe_load(
+    (BASE / "templates/schemas/feature-registry.yml").read_text()
+)["crd_for_resource"]
 
 
 class Report:
@@ -178,6 +177,20 @@ def guards_on_membership(when, feature_id):
     A list is Ansible's implicit AND, so one element matching exactly is enough.
     """
     expected = f"'{feature_id}' in requested_features_list"
+    if when is None:
+        return False
+    conditions = when if isinstance(when, list) else [when]
+    return any(str(c).strip() == expected for c in conditions)
+
+
+def guards_on_support(when, feature_id):
+    """Does this `when:` skip the check when the installed CRD cannot express it?
+
+    Matched exactly, like guards_on_membership: crd_support.yml has already
+    recorded such a feature as WARN, and running its check anyway would turn the
+    certain failure into a FAIL.
+    """
+    expected = f"'{feature_id}' not in crd_unsupported_features"
     if when is None:
         return False
     conditions = when if isinstance(when, list) else [when]
@@ -432,37 +445,18 @@ def verify(feature_id, quiet=False):
             "externally verified: see its own playbook",
         )
     else:
-        mapped = re.search(
-            rf"^      {feature_id}: \{{ crd: \"([^\"]+)\", field: \"([^\"]+)\" \}}",
-            vff,
-            re.M,
-        )
+        # setup_feature_verification.yml builds crd_field_map from the registry:
+        # this feature maps to k8s_field (without .spec.) on its resource's CRD.
+        # That needs a k8s_field and a resource listed in crd_for_resource;
+        # without them crd_support.yml never checks whether the CRD supports it.
+        mapped = bool(crd_field) and resource in CRD_FOR_RESOURCE
         rep.check(
             "step4",
-            "crd_field_map entry exists",
-            mapped is not None,
-            f"verify_feature_flags.yml crd_field_map has no '{feature_id}' entry "
-            f"-- every rescue for it would be a flat FAIL",
+            "crd_field_map entry can be built from the registry",
+            mapped,
+            f"k8s_field={k8s_field!r} resource={resource!r}; resource must be one of "
+            f"{sorted(CRD_FOR_RESOURCE)} (registry crd_for_resource)",
         )
-        if mapped:
-            crd_name, mapped_field = mapped.groups()
-            rep.check(
-                "step4",
-                "crd_field_map CRD matches registry resource",
-                crd_name == CRD_FOR_RESOURCE.get(resource),
-                f"{crd_name} vs {resource}",
-            )
-            # The mapped field may name the registry path or one of its parents --
-            # the rescue path schema-checks the first segment, so pointing at a
-            # parent (defaultMachinePoolSpec for .spec.defaultMachinePoolSpec.
-            # autoscaling) is legitimate. What must not pass is a *sibling* under
-            # the same top-level key, which comparing first segments would allow.
-            rep.check(
-                "step4",
-                "crd_field_map field matches registry k8s_field",
-                crd_field == mapped_field or crd_field.startswith(mapped_field + "."),
-                f"{mapped_field} vs {k8s_field}",
-            )
 
         task_rel = f"tasks/features/verify_{feature_id}.yml"
         include_task, include_when = find_check_task(vff_tasks, task_rel)
@@ -481,6 +475,13 @@ def verify(feature_id, quiet=False):
             guards_on_membership(include_when, feature_id),
             f"when={include_when!r}",
         )
+        if mapped:
+            rep.check(
+                "step5",
+                "CHECK is skipped when the CRD does not support the feature",
+                guards_on_support(include_when, feature_id),
+                f"when={include_when!r}",
+            )
 
         # ---- Step 6: the verification task -------------------------------------
         if rep.check("step6", "task file exists", (BASE / task_rel).exists(), task_rel):
@@ -498,7 +499,12 @@ def verify(feature_id, quiet=False):
                 "rescue passes the right feature_id",
                 re.search(rf"feature_id: {feature_id}\b", task) is not None,
             )
-            rep.check("step6", "increments features_passed", "features_passed" in task)
+            rep.check(
+                "step6",
+                "records its pass through record_feature_result.yml",
+                "record_feature_result.yml" in task
+                and re.search(r"status:\s*passed\b", task) is not None,
+            )
             rep.check(
                 "step6",
                 "asserts carry PASS and FAIL messages",
