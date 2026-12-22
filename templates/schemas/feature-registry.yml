@@ -183,7 +183,7 @@ scenario_defaults:
   # Override feature defaults and scenario extra_vars; CLI -e still wins.
   version_overrides:
     # 5.0 ships only as early-candidate builds, so OCM cannot resolve it on
-    # the stable channel (see deprecation_warnings in version-compatibility.yml).
+    # the stable channel.
     #
     # openshift_version pins the exact build. Without it, `-e openshift_version=5.0`
     # reaches OCM as a bare family; its search= query cannot see EC builds, so it

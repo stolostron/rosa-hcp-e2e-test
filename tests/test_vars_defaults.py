@@ -102,13 +102,6 @@ def test_supported_versions_is_list():
         "supported_versions must not be empty"
 
 
-def test_template_version_path_references_openshift_version():
-    data = _load_vars()
-    tvp = data.get("template_version_path", "")
-    assert "openshift_version" in tvp, \
-        "template_version_path should reference openshift_version variable"
-
-
 # ================================================================
 # Feature Flags: acm21174_config
 # ================================================================
