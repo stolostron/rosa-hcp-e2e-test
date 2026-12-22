@@ -66,6 +66,12 @@ and give them the explicit-flags fallback for older versions.
 specific files named in `TestVersionTemplateParity.VERSION_SPECIFIC`. If a feature
 genuinely must differ, change the test deliberately and say why.
 
+**4.23 and 5.1 inherit; never copy into them.** They list a parent in
+`template_inherits` (4.22 and 5.0), so they have no template files. An edit to the
+parent reaches them automatically, which is also how a bad edit reaches them. Check
+`scripts/resolve_template.py <version> --list` for which file a version uses, and add
+a file under `4.23/` or `5.1/` only to make that version differ.
+
 **Suite JSON is a closed schema.** `templates/schemas/test-suite-schema.json` has
 `additionalProperties: false`, so any key `run-test-suite.py` does not read fails
 `tests/test_suite_json_schema.py`. Prose belongs in `docs/test-suites/<id>.md`, and

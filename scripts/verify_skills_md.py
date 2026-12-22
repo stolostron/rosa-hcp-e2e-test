@@ -44,6 +44,8 @@ from pathlib import Path
 import yaml
 
 BASE = Path(__file__).resolve().parent.parent
+# Versions that own template files. 4.23 and 5.1 are left out on purpose: they
+# inherit 4.22's and 5.0's (template_inherits) and have no files of their own.
 TEMPLATE_VERSIONS = ("4.22", "5.0")
 TEMPLATES = ("rosa-controlplane-only.yaml.j2", "rosa-combined-automation.yaml.j2")
 NETWORK_TEMPLATE = "rosa-network-config.yaml.j2"

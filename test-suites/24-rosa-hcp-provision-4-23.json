@@ -1,0 +1,31 @@
+{
+  "name": "CAPA Cluster Provisioning - OpenShift 4.23 RC",
+  "description": "Provision a ROSA HCP cluster using CAPA with automated network and role configuration on OpenShift 4.23.0-rc.0, candidate channel",
+  "tags": [
+    "rosa",
+    "hcp",
+    "provisioning",
+    "network-automation",
+    "role-automation",
+    "4.23",
+    "candidate"
+  ],
+  "depends_on": [
+    "10-configure-mce-environment"
+  ],
+  "playbooks": [
+    {
+      "name": "Create CAPA Cluster (4.23 RC)",
+      "file": "playbooks/create_rosa_hcp_cluster.yml",
+      "description": "Provisions a ROSA HCP cluster on OpenShift 4.23.0-rc.0, candidate channel, with ROSANetwork and ROSARoleConfig automation",
+      "extra_vars": {
+        "openshift_version": "4.23.0-rc.0",
+        "channel_group": "candidate",
+        "create_rosa_network": true,
+        "create_rosa_role_config": true,
+        "vpc_cidr_block": "10.0.0.0/16",
+        "availability_zone_count": 2
+      }
+    }
+  ]
+}

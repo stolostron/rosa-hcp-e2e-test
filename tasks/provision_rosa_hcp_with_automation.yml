@@ -365,7 +365,8 @@
         msg: |
           Selected template: {{ cluster_template_name }}
           Template category: {{ selected_template_category }}
-          Template path: templates/versions/{{ openshift_version }}/{{ selected_template_category }}/{{ cluster_template_name }}.yaml.j2
+          Template file: chosen when the control plane is created; the path it resolved to
+          (which can be an older version's file for a version that inherits) is printed there.
 
     - name: Build availability zones list from count
       ansible.builtin.set_fact:

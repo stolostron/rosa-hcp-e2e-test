@@ -247,6 +247,7 @@ Output:
 | [`21-verify-feature-flags`](docs/test-suites/21-verify-feature-flags.md) | Verify provisioned cluster feature flags match requested configuration |
 | [`22-rosa-hcp-private`](docs/test-suites/22-rosa-hcp-private.md) | Provision a PrivateLink ROSA HCP cluster (OpenShift 5.0 RC) |
 | [`23-rosa-hcp-no-cni`](docs/test-suites/23-rosa-hcp-no-cni.md) | Provision a no-CNI (BYO-CNI) ROSA HCP cluster (OpenShift 5.0 RC) |
+| [`24-rosa-hcp-provision-4-23`](docs/test-suites/24-rosa-hcp-provision-4-23.md) | Provision a ROSA HCP cluster on OpenShift 4.23 RC (candidate channel) |
 | [`25-rosa-hcp-upgrade-control-plane`](docs/test-suites/25-rosa-hcp-upgrade-control-plane.md) | Upgrade ROSA HCP control plane to next available OpenShift version |
 | [`26-rosa-hcp-upgrade-machine-pool`](docs/test-suites/26-rosa-hcp-upgrade-machine-pool.md) | Upgrade ROSA HCP machine pool to next available OpenShift version |
 | [`27-rosa-hcp-add-machinepool`](docs/test-suites/27-rosa-hcp-add-machinepool.md) | Add a new MachinePool + ROSAMachinePool pair to an existing cluster |
@@ -757,7 +758,7 @@ outline:
 | Layer | Files |
 |---|---|
 | Registry | `templates/schemas/feature-registry.yml` (`var_map`, `cli_aliases`, `cli_features`, the feature entry) and `templates/schemas/version-compatibility.yml` |
-| Templates | `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` under `templates/versions/4.22/features/`, then copied byte-for-byte to `5.0/` |
+| Templates | `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` under `templates/versions/4.22/features/`, then copied byte-for-byte to `5.0/` (4.23 and 5.1 inherit from 4.22 and 5.0 and have no template files) |
 | Verification | registry `k8s_field` (builds `crd_field_map`), a `CHECK:` block in `playbooks/verify_feature_flags.yml`, and `tasks/features/verify_<id>.yml` |
 | Docs and tests | `docs/features/<feature>.md`, both README tables above, and a `TestMyFeature` class in `tests/test_feature_manager.py` |
 

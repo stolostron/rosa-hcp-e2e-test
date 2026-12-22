@@ -7,7 +7,27 @@ supported_versions:
   - "4.20"
   - "4.21"
   - "4.22"
+  - "4.23"
   - "5.0"
+  - "5.1"
+
+# Template inheritance. A version listed here has no copy of a template that is the
+# same as its parent's: for any file its own directory under templates/versions/
+# lacks, the lookup continues in the parent's directory (then the parent's parent).
+# So a version that needs no changes needs no new files, only a line here.
+#
+# Add a file to a version's own directory only when that version DIFFERS from what it
+# would inherit; a copy that is byte-identical to the inherited file is rejected by
+# tests/test_template_inheritance.py. A version NOT listed looks only in its own
+# directory, as before (4.18-4.22 and 5.0 are unchanged).
+#
+# An edit to a parent's file reaches every version that inherits it. To make a version
+# differ, copy the file into that version's directory and edit the copy.
+#
+#   scripts/resolve_template.py 5.1 --list    shows which file each template comes from
+template_inherits:
+  "4.23": "4.22"
+  "5.1": "5.0"
 
 # Feature availability by version
 feature_availability:
