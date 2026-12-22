@@ -397,20 +397,40 @@ The framework supports version-specific cluster templates under `templates/versi
 
 ```
 templates/
+├── common/
+│   └── rosa-ocm-role.yaml.j2
 ├── versions/
-│   ├── 4.18/features/
-│   ├── 4.19/features/
-│   ├── 4.20/features/
+│   ├── 4.18/
+│   │   ├── cluster-configs/rosa-control-plane.yaml.j2
+│   │   └── features/rosa-role-config.yaml.j2
+│   ├── 4.19/
+│   │   ├── cluster-configs/rosa-control-plane.yaml.j2
+│   │   └── features/
+│   │       ├── rosa-network-config.yaml.j2
+│   │       └── rosa-role-config.yaml.j2
+│   ├── 4.20/
+│   │   ├── cluster-configs/rosa-control-plane.yaml.j2
+│   │   └── features/
+│   │       ├── rosa-combined-automation.yaml.j2
+│   │       ├── rosa-controlplane-only.yaml.j2
+│   │       ├── rosa-network-config.yaml.j2
+│   │       └── rosa-role-config.yaml.j2
 │   ├── 4.21/features/
-│   │   ├── rosa-capi-network-cluster.yaml.j2
 │   │   ├── rosa-combined-automation.yaml.j2
 │   │   ├── rosa-controlplane-only.yaml.j2
 │   │   ├── rosa-network-config.yaml.j2
 │   │   └── rosa-role-config.yaml.j2
-│   └── 4.22/features/
+│   ├── 4.22/features/
+│   │   ├── rosa-combined-automation.yaml.j2
+│   │   ├── rosa-controlplane-only.yaml.j2
+│   │   ├── rosa-network-config.yaml.j2
+│   │   └── rosa-role-config.yaml.j2
+│   └── 5.0/features/
 │       ├── rosa-combined-automation.yaml.j2
 │       ├── rosa-controlplane-only.yaml.j2
 │       ├── rosa-network-config.yaml.j2
+│       ├── rosa-no-cni-cluster.yaml.j2
+│       ├── rosa-private-cluster.yaml.j2
 │       └── rosa-role-config.yaml.j2
 ├── schemas/
 │   ├── feature-registry.yml
@@ -418,7 +438,7 @@ templates/
 └── capa-manager-bootstrap-credentials.yaml.j2
 ```
 
-Supported versions: **4.18, 4.19, 4.20, 4.21, 4.22**
+Supported versions: **4.18, 4.19, 4.20, 4.21, 4.22, 5.0**
 
 ## AI Agent Framework
 

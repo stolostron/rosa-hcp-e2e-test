@@ -7,8 +7,6 @@ Validates templates in templates/versions/4.20-4.22/features/:
     - MachinePool replicas > 0
     - Correct API versions (v1beta2 for Cluster/MachinePool on 4.22+,
       v1beta1 on older; v1beta2 for ROSAMachinePool/ROSAControlPlane/ROSACluster)
-    - rosa-capi-roles-cluster.yaml.j2 is excluded from v1beta2 checks
-      because it intentionally uses v1beta1 for some infrastructure resources
 
 Templates are Jinja2 and not valid YAML, so we use regex for extraction.
 """
@@ -37,7 +35,7 @@ def _collect_j2_templates():
 
 
 def _template_id(path):
-    """Return a short ID like '4.20/rosa-capi-network-cluster.yaml.j2'."""
+    """Return a short ID like '4.20/rosa-controlplane-only.yaml.j2'."""
     parts = path.parts
     # Find the version part
     idx = parts.index("versions")
@@ -45,15 +43,6 @@ def _template_id(path):
 
 
 ALL_J2_TEMPLATES = _collect_j2_templates()
-
-# rosa-capi-roles-cluster.yaml.j2 intentionally uses v1beta1 for some
-# infrastructure resources (ROSAControlPlane, ROSAMachinePool) — exclude it
-# from v1beta2 enforcement checks
-ROLES_TEMPLATE_NAME = "rosa-capi-roles-cluster.yaml.j2"
-
-J2_TEMPLATES_FOR_V1BETA2 = [
-    t for t in ALL_J2_TEMPLATES if t.name != ROLES_TEMPLATE_NAME
-]
 
 
 def _extract_default_values(text, key):
@@ -158,10 +147,9 @@ def test_machinepool_uses_correct_api_version(template):
 
 # ================================================================
 # API Version: ROSAMachinePool uses v1beta2
-# (excluding rosa-capi-roles-cluster.yaml.j2)
 # ================================================================
 
-@pytest.mark.parametrize("template", J2_TEMPLATES_FOR_V1BETA2, ids=_template_id)
+@pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
 def test_rosamachinepool_uses_v1beta2(template):
     text = template.read_text()
     pattern = r'apiVersion:\s*(infrastructure\.cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*ROSAMachinePool'
@@ -171,7 +159,7 @@ def test_rosamachinepool_uses_v1beta2(template):
             f"{template.name}: ROSAMachinePool should use v1beta2, got {api_version}"
 
 
-@pytest.mark.parametrize("template", J2_TEMPLATES_FOR_V1BETA2, ids=_template_id)
+@pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
 def test_rosacontrolplane_uses_v1beta2(template):
     text = template.read_text()
     pattern = r'apiVersion:\s*(controlplane\.cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*ROSAControlPlane'
@@ -181,7 +169,7 @@ def test_rosacontrolplane_uses_v1beta2(template):
             f"{template.name}: ROSAControlPlane should use v1beta2, got {api_version}"
 
 
-@pytest.mark.parametrize("template", J2_TEMPLATES_FOR_V1BETA2, ids=_template_id)
+@pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
 def test_rosacluster_uses_v1beta2(template):
     text = template.read_text()
     pattern = r'apiVersion:\s*(infrastructure\.cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*ROSACluster\b'
@@ -189,24 +177,3 @@ def test_rosacluster_uses_v1beta2(template):
     for api_version in matches:
         assert api_version == "infrastructure.cluster.x-k8s.io/v1beta2", \
             f"{template.name}: ROSACluster should use v1beta2, got {api_version}"
-
-
-# ================================================================
-# rosa-capi-roles-cluster.yaml.j2 — Allowed v1beta1 Exceptions
-# ================================================================
-
-def test_roles_template_uses_v1beta1_for_some_resources():
-    """Verify that rosa-capi-roles-cluster.yaml.j2 uses v1beta1 for some resources.
-
-    This template intentionally uses v1beta1 for ROSARoleConfig, ROSAControlPlane,
-    and ROSAMachinePool — confirming it needs to be excluded from v1beta2 checks.
-    """
-    roles_templates = [
-        t for t in ALL_J2_TEMPLATES if t.name == ROLES_TEMPLATE_NAME
-    ]
-    if not roles_templates:
-        pytest.skip("rosa-capi-roles-cluster.yaml.j2 not found")
-
-    text = roles_templates[0].read_text()
-    assert "infrastructure.cluster.x-k8s.io/v1beta1" in text, \
-        "roles template should contain v1beta1 infrastructure references"
