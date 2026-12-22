@@ -37,7 +37,7 @@ Adds a machine pool with default settings (m5.xlarge, 1 replica)
 - MachinePool resource created in the cluster namespace
 - ROSAMachinePool resource created with matching infrastructure reference
 - ROSA provisions new worker nodes in AWS
-- Pool becomes ready with requested number of replicas (max wait: 30 minutes)
+- Pool becomes ready with requested number of replicas (default wait: 30 minutes; override with `-e machine_pool_readiness_timeout_minutes=60`, and the poll interval with `-e machine_pool_readiness_poll_interval=15`, in seconds)
 
 ## Monitoring
 
