@@ -10,9 +10,10 @@
 ## Description
 
 The cluster name must be longer than 20 characters to exercise ROSA's long-name
-handling. `long_cluster_name` is the one check that always runs: when it was not
-requested it only logs `SKIP:` and records nothing, so a short name is not a
-failure unless it was asked for.
+handling. The caller (`playbooks/verify_feature_flags.yml`) runs this check only
+when the cluster name is longer than 20 characters or `long_cluster_name` was
+requested. A short name that was not requested skips the check silently and
+records nothing, so it is not a failure unless it was asked for.
 
 ## Verification
 
