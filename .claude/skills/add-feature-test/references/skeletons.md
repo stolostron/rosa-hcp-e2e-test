@@ -29,7 +29,6 @@ Blocks for Steps 1, 3, 6 and 9. Replace `my_feature` / `my-feature` / `myCrdFiel
         #   - [log_forward_s3_bucket]
         k8s_field: ".spec.myCrdField"
         resource: ROSAControlPlane
-        # min_version: "4.22"      # redundant with version-compatibility.yml; keep in sync
         # placeholder: "arn:aws:kms:..."   # UI/doc hint for string inputs
         # max_length: 15
 ```

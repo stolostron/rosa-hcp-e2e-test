@@ -2056,8 +2056,14 @@ Examples:
         version = (
             extra_vars.get("openshift_version")
             or scenario_extra_vars.get("openshift_version")
-            or _default_openshift_version("4.21")
+            or _default_openshift_version()
         )
+        if not version:
+            print(
+                f"{Colors.RED}Error: could not determine an OpenShift version. "
+                f"Pass -e openshift_version=<version>{Colors.ENDC}"
+            )
+            return 1
         errors = fm.validate_features(resolved, version)
         if errors:
             for error_msg in errors:

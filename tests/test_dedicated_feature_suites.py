@@ -77,7 +77,6 @@ def test_dedicated_suite_renders_feature(suite_id, version, channel_group, tmp_p
             }
         ],
         output_dir=str(tmp_path / "rendered"),
-        supported_versions=["4.22", "5.0"],
     )
     provisioning = yaml.safe_load(
         (BASE_DIR / "tasks/provision_rosa_hcp_with_automation.yml").read_text()

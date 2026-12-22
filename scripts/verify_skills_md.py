@@ -44,6 +44,9 @@ from pathlib import Path
 import yaml
 
 BASE = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE / "scripts"))
+import resolve_template  # noqa: E402
+
 TEMPLATE_VERSIONS = ("4.22", "5.0")
 TEMPLATES = ("rosa-controlplane-only.yaml.j2", "rosa-combined-automation.yaml.j2")
 NETWORK_TEMPLATE = "rosa-network-config.yaml.j2"
@@ -279,7 +282,10 @@ def check_template_seam(rep, feat, var):
     )
     for version in TEMPLATE_VERSIONS:
         for name in expected:
-            body = read(f"templates/versions/{version}/features/{name}")
+            resolved = resolve_template.resolve(
+                version, name.removesuffix(".yaml.j2"), "features"
+            )
+            body = Path(resolved["path"]).read_text()
             if reads_var(body, var):
                 rep.check("step3", f"{version}/{name} reads ${var}", True)
                 continue
@@ -405,8 +411,8 @@ def verify(feature_id, quiet=False):
     registry_min = feat.get("min_version")
     rep.check(
         "step2",
-        "registry min_version agrees (if present)",
-        registry_min is None or registry_min == min_version,
+        "registry leaves min_version to compatibility",
+        registry_min is None,
         f"registry={registry_min} compatibility={min_version}",
     )
 

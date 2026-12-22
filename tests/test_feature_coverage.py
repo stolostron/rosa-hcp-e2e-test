@@ -6,12 +6,15 @@ their own, so adding a feature needs no edit here.
 """
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE_DIR / "scripts"))
+import resolve_template  # noqa: E402
 REGISTRY = BASE_DIR / "templates/schemas/feature-registry.yml"
 SETUP_TASKS = BASE_DIR / "tasks/features/setup_feature_verification.yml"
 FEATURES_DIR = BASE_DIR / "tasks/features"
@@ -61,7 +64,11 @@ def test_external_features_are_cli_features():
 # ----------------------------------------------------------------------------
 
 TEMPLATES = [
-    BASE_DIR / "templates/versions" / version / "features" / name
+    Path(
+        resolve_template.resolve(
+            version, name.removesuffix(".yaml.j2"), "features"
+        )["path"]
+    )
     for version in ("4.21", "4.22", "5.0")
     for name in ("rosa-controlplane-only.yaml.j2", "rosa-combined-automation.yaml.j2")
 ]

@@ -180,14 +180,9 @@ silent lie.
     max_version: null
 ```
 
-This is the copy that matters: both `validate_features()` and `list_features()` read
-`feature_availability` first, and only fall back to the registry entry's own
-`min_version:` when there is no compatibility entry
-(`grep -n 'avail.get("min_version") or feat.get' feature_manager.py`). Only four
-registry entries carry a redundant `min_version:` today (`external_oidc`,
-`break_glass_credentials`, `fips`, `no_cni`). If you add one, **keep the two
-identical and add a test asserting they match** — nothing else enforces it, and a
-disagreeing registry copy is invisible until someone deletes the compatibility entry.
+This is the only declaration. `validate_features()`, `list_features()` and
+`scenario_versions()` all read `feature_availability`; the registry entry's
+`min_version` is not read. Do not add a duplicate there.
 
 An entry here is not strictly mandatory, and 10 of the 28 registered features have
 none. For `action` and `version` types that drive their own lifecycle suites
@@ -398,9 +393,8 @@ In `tests/test_feature_manager.py`, add a `TestMyFeature` class. The existing
   right type*. This catches a `var_map` name that disagrees with the template
   variable, the single most common bug in this seam;
 - **absent when not requested** — renders nothing, not an empty block;
-- **the version gate** — rejected one version below `min_version`, accepted at it;
-- **registry and compatibility agree** on `min_version` (only if you added the
-  redundant registry copy — see Step 2);
+- **the version gate** — rejected one version below the compatibility
+  `min_version`, accepted at it;
 - **required inputs** — warning when missing, silence when satisfied;
 - **the verification task file exists** at the path the playbook includes. It is a
   string reference that fails only at runtime, so this is the highest-value test you
@@ -443,7 +437,7 @@ AWS money. Report that the dry validation passed and let the user decide.
 - [ ] Registry entry added under the right suite, with accurate `k8s_field`, `resource`, `type`, `default`
 - [ ] `var_map`, `cli_aliases`, `cli_features` updated (or an explicit comment saying why not in `cli_features` / `var_map`)
 - [ ] `dependencies` / `required_vars` / `required_vars_any_of` / `mutual_exclusions` declared if applicable
-- [ ] `feature_availability` entry in `version-compatibility.yml`; any registry `min_version:` copy matches it
+- [ ] `feature_availability` entry in `version-compatibility.yml`; no duplicate `min_version:` in the registry
 - [ ] Group and scenario `description:` updated if the feature joined one
 - [ ] Template conditional in `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` for `4.22` (and any older version dir you deliberately wired — see Step 3)
 - [ ] `5.0` templates byte-identical to `4.22`
@@ -451,7 +445,7 @@ AWS money. Report that the dry validation passed and let the user decide.
 - [ ] `tasks/features/verify_<id>.yml` written with block/rescue, input pre-check, CRD + OCM layers, PASS/FAIL messages, `record_feature_result.yml` with `status: passed` as the last block task
 - [ ] Added to `aws_dependent_features` if it uses boto3, and appends to `aws_lookup_failed_features` wherever it tolerates a failed lookup
 - [ ] `docs/features/<feature>.md` written, linking the upstream PR; rows added to **both** README tables
-- [ ] Tests added: render seam, absent-when-unrequested, version gate, min_version agreement, task-file existence
+- [ ] Tests added: render seam, absent-when-unrequested, version gate, task-file existence
 - [ ] Existing tests that this deliberately changes are updated **with a docstring saying why**
 - [ ] All `references/validation.md` commands pass; pytest shows no new failures against the baseline
 - [ ] `make verify-skills FEATURE=<id>` passes, and the feature is **not** added to `KNOWN_GAPS` in `tests/test_skills_md.py` to make it pass

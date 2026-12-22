@@ -2,11 +2,17 @@
 
 import json
 import re
+import sys
+from pathlib import Path
+
 import pytest
 import yaml
 from jinja2 import Environment, FileSystemLoader, Undefined
-from pathlib import Path
+
 from feature_manager import FeatureManager, ScenarioError
+
+sys.path.insert(0, str(Path(__file__).parent.parent / "scripts"))
+import resolve_template  # noqa: E402
 
 
 @pytest.fixture
@@ -811,11 +817,14 @@ class TestDeprecatedFeatureFiltering:
 
 
 def _render_template(template_name, version, extra_vars=None):
-    base = Path(__file__).parent.parent / "templates" / "versions" / version / "features"
-    env = Environment(loader=FileSystemLoader(str(base)), undefined=Undefined)
+    resolved = resolve_template.resolve(
+        version, template_name.removesuffix(".yaml.j2"), "features"
+    )
+    path = Path(resolved["path"])
+    env = Environment(loader=FileSystemLoader(str(path.parent)), undefined=Undefined)
     env.filters["regex_replace"] = lambda v, p, r="": re.sub(p, r, str(v))
     env.filters["bool"] = lambda v: str(v).lower() in ("true", "yes", "on", "1")
-    template = env.get_template(template_name)
+    template = env.get_template(path.name)
     vars = {
         "cluster_name": "test-cluster",
         "rosa_hcp_namespace": "test-ns",
@@ -919,7 +928,9 @@ class TestNoCNI:
         assert feat is not None
         assert feat["resource"] == "ROSAControlPlane"
         assert feat["k8s_field"] == ".spec.network.networkType"
-        assert feat.get("min_version") == "4.19"
+        assert feat.get("min_version") is None
+        listed = next(f for f in fm.list_features() if f["id"] == "no_cni")
+        assert listed["min_version"] == "4.19"
 
     def test_no_cni_var_mapping(self, fm):
         result = fm.resolve_to_extra_vars(["no_cni"])
@@ -1015,7 +1026,9 @@ class TestExternalOIDC:
         assert feat is not None
         assert feat["resource"] == "ROSAControlPlane"
         assert feat["k8s_field"] == ".spec.enableExternalAuthProviders"
-        assert feat.get("min_version") == "4.19"
+        assert feat.get("min_version") is None
+        listed = next(f for f in fm.list_features() if f["id"] == "external_oidc")
+        assert listed["min_version"] == "4.19"
 
     def test_external_oidc_var_mapping(self, fm):
         result = fm.resolve_to_extra_vars(["external_oidc"])

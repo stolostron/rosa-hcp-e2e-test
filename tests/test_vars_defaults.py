@@ -4,7 +4,8 @@ Tests for vars/vars.yml default configuration.
 
 Validates without a live cluster:
     - Required keys exist
-    - supported_versions contains openshift_version
+    - supported_versions comes only from version-compatibility.yml and contains
+      openshift_version
     - Feature flags are structured correctly (acm21174_config, acm21162)
     - Timeouts are positive integers
     - Role naming suffixes follow conventions
@@ -16,6 +17,7 @@ import yaml
 
 BASE_DIR = Path(__file__).parent.parent
 VARS_FILE = BASE_DIR / "vars" / "vars.yml"
+COMPAT_FILE = BASE_DIR / "templates" / "schemas" / "version-compatibility.yml"
 
 
 def _load_vars():
@@ -45,7 +47,6 @@ def test_required_common_keys():
     required = [
         "output_dir",
         "openshift_version",
-        "supported_versions",
         "rosa_hcp_namespace",
         "deployment_mode",
         "capi_namespace",
@@ -85,20 +86,29 @@ def test_required_capi_installation_keys():
 # Version Management
 # ================================================================
 
+def _load_compat():
+    """Load and parse version-compatibility.yml."""
+    return yaml.safe_load(COMPAT_FILE.read_text())
+
+
+def test_supported_versions_has_one_source():
+    assert "supported_versions" not in _load_vars()
+    assert "supported_versions" in _load_compat()
+
+
 def test_supported_versions_contains_openshift_version():
-    data = _load_vars()
-    openshift_version = data["openshift_version"]
+    openshift_version = _load_vars()["openshift_version"]
     major_minor = ".".join(openshift_version.split(".")[:2])
-    supported = data["supported_versions"]
+    supported = _load_compat()["supported_versions"]
     assert major_minor in supported, \
         f"openshift_version '{openshift_version}' (major.minor: {major_minor}) not in supported_versions {supported}"
 
 
 def test_supported_versions_is_list():
-    data = _load_vars()
-    assert isinstance(data["supported_versions"], list), \
+    supported = _load_compat()["supported_versions"]
+    assert isinstance(supported, list), \
         "supported_versions must be a list"
-    assert len(data["supported_versions"]) > 0, \
+    assert len(supported) > 0, \
         "supported_versions must not be empty"
 
 

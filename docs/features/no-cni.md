@@ -74,7 +74,7 @@ Asserts:
 | `test_no_cni_renders_network_type_other` | `tests/test_feature_manager.py` | `networkType: Other` rendered when `no_cni: true` (3 templates) |
 | `test_no_cni_false_omits_network_type` | `tests/test_feature_manager.py` | `networkType` absent when `no_cni: false` (3 templates) |
 | `test_default_omits_network_type` | `tests/test_feature_manager.py` | `networkType` absent when `no_cni` not set (3 templates) |
-| `test_no_cni_feature_metadata` | `tests/test_feature_manager.py` | Registry entry: resource, k8s_field, min_version |
+| `test_no_cni_feature_metadata` | `tests/test_feature_manager.py` | Registry resource/k8s_field; compatibility min_version |
 | `test_no_cni_var_mapping` | `tests/test_feature_manager.py` | `no_cni` in resolved extra vars |
 | `test_no_cni_alias` | `tests/test_feature_manager.py` | CLI alias `no-cni` resolves to `no_cni` |
 | `test_no_cni_rejected_on_418` | `tests/test_feature_manager.py` | Version gate rejects 4.18 |
