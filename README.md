@@ -398,7 +398,10 @@ The framework supports version-specific cluster templates under `templates/versi
 ```
 templates/
 ├── common/
-│   └── rosa-ocm-role.yaml.j2
+│   ├── rosa-controlplane.yaml.j2
+│   ├── rosa-network-config.yaml.j2
+│   ├── rosa-ocm-role.yaml.j2
+│   └── rosa-role-config.yaml.j2
 ├── versions/
 │   ├── 4.18/
 │   │   ├── cluster-configs/rosa-control-plane.yaml.j2
