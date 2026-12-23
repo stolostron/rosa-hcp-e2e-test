@@ -199,7 +199,8 @@ flag it is almost always an oversight: `default_autoscaling` and `sts` are gated
 nowhere and `--list-features` reports no floor for them. **Add the entry unless your
 feature is one of those lifecycle or Day-2 shapes.**
 
-Supported versions are `4.18`–`4.22` and `5.0`; `default_version` is `4.22`.
+Supported versions are `4.18`–`4.22` and `5.0`; the default
+`openshift_version` is `4.22.6` in `vars/vars.yml`.
 
 ### Step 3 — Render it in the templates
 
@@ -212,9 +213,9 @@ The seam is two templates per version directory:
 - `templates/versions/<ver>/features/rosa-controlplane-only.yaml.j2`
 - `templates/versions/<ver>/features/rosa-combined-automation.yaml.j2`
 
-They exist for **4.20, 4.21, 4.22 and 5.0 only**. The `4.18` and `4.19` feature
-directories hold older static fixtures (`rcp-*.yaml`, `rosa-network-test.yaml`) and
-are not part of this seam — do not add a conditional there.
+They exist for **4.20, 4.21, 4.22 and 5.0 only**. `4.18` has legacy
+cluster-config and role templates; `4.19` also has a network template. They are
+not part of this seam — do not add a conditional there.
 
 **Not every version directory is wired, and you should not wire the stale ones on
 your way past.** Only 4.22 and 5.0 carry the full set of feature conditionals; 4.21

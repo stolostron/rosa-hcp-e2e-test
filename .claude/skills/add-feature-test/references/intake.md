@@ -312,7 +312,7 @@ them in one batch, with a recommendation, at the same time as presenting the dra
 
 | Decision | Why the source cannot answer it | Default to recommend |
 |---|---|---|
-| **`min_version`** | The PR says when the field entered CAPA `main`, not which MCE/OCP build ships it. Only the team knows the pairing. | `default_version` (`4.22`), so the feature is runnable now and WARNs until the CRD lands. |
+| **`min_version`** | The PR says when the field entered CAPA `main`, not which MCE/OCP build ships it. Only the team knows the pairing. | The default `openshift_version` (`4.22.6`), so the feature is runnable now and WARNs until the CRD lands. |
 | **Feature group / scenario** | Trades coverage against blast radius, and can raise a whole group's version floor. | No group, unless the feature is cheap and deterministic. |
 | **CI-safe default value** | Which value is safe in automation is an operational judgment — a plausible-looking value can make clusters fail to provision for reasons unrelated to the test. | The most conservative value that still exercises the feature. |
 | **Day-2 scope** | The PR may document mutations this repo has no suite for. | Day-1 only; note Day-2 as follow-up. |
