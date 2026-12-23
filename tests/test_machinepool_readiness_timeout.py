@@ -4,10 +4,10 @@ Tests for the ROSAMachinePool readiness timeout wiring.
 
 WHY THIS EXISTS
 ---------------
-The readiness wait used to hardcode `retries: 60` / `delay: 30`, so the only
-way to wait longer than 30 minutes was to edit the playbook. It now derives
-both from machine_pool_readiness_timeout_minutes and
-machine_pool_readiness_poll_interval, overridable with -e.
+The readiness wait derives `retries` and `delay` from
+machine_pool_readiness_timeout_minutes and machine_pool_readiness_poll_interval,
+both overridable with -e, so the wait can be extended without editing the
+playbook.
 
 The risk in a derived retries/delay pair is that it silently stops matching the
 stated budget — the same failure mode the deletion wait loops hit, where a
@@ -106,9 +106,7 @@ def test_wait_derives_retries_and_delay_from_the_vars():
 
 def test_default_budget_is_unchanged_at_thirty_minutes():
     """
-    The derivation must reproduce the previous hardcoded 60 retries x 30s, so
-    introducing the variables did not quietly change behaviour for anyone who
-    does not override them.
+    Without overrides the derivation yields 60 retries x 30s, a 30 minute wait.
     """
     variables = _vars()
     expected_retries = (variables[TIMEOUT_VAR] * 60) // variables[INTERVAL_VAR]
@@ -121,8 +119,8 @@ def test_default_budget_is_unchanged_at_thirty_minutes():
 
 def test_failure_message_reports_the_configured_budget_and_the_override():
     """
-    The old message said "within 30 minutes" as a literal, which would lie once
-    the value became configurable.
+    The message interpolates the configured timeout rather than a literal, so
+    it stays accurate when the value is overridden.
     """
     text = PLAYBOOK.read_text(encoding="utf-8")
     assert "did not become ready within" in text, "readiness failure message is missing"
@@ -152,7 +150,7 @@ def test_defaults_render_to_sixty_retries_every_thirty_seconds():
 
 @pytest.mark.parametrize("bad_interval", [0, -5])
 def test_a_zero_or_negative_interval_does_not_break_the_wait(bad_interval):
-    """An interval of 0 used to raise a division-by-zero while templating."""
+    """An interval of 0 must not raise a division-by-zero while templating."""
     assert _render("delay", **{INTERVAL_VAR: bad_interval}) == 1
     assert _render("retries", **{INTERVAL_VAR: bad_interval}) >= 1
 
