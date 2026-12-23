@@ -218,6 +218,9 @@
     STUCK_COUNTER=0
     ATTEMPT=0
     PARSE_TS='import sys,datetime;s=sys.stdin.read().strip().replace("Z","+00:00");print(int(datetime.datetime.fromisoformat(s).timestamp()))'
+    if ! command -v jq >/dev/null 2>&1; then
+      echo "WARNING: jq not found - stuck-resource detection is disabled; this wait runs to its full timeout" | tee -a "$LOGFILE"
+    fi
 
     while [ "$(date +%s)" -lt "$DEADLINE" ]; do
       ATTEMPT=$((ATTEMPT + 1))
@@ -410,6 +413,9 @@
       STUCK_COUNTER=0
       ATTEMPT=0
       PARSE_TS='import sys,datetime;s=sys.stdin.read().strip().replace("Z","+00:00");print(int(datetime.datetime.fromisoformat(s).timestamp()))'
+      if ! command -v jq >/dev/null 2>&1; then
+        echo "WARNING: jq not found - stuck-resource detection is disabled; this wait runs to its full timeout" | tee -a "$LOGFILE"
+      fi
       MAX_CF_RETRIES=3
       CF_RETRY_COUNT=0
       # Start the interval from now so the first probe is CF_CHECK_INTERVAL in,
@@ -758,6 +764,9 @@
     STUCK_COUNTER=0
     ATTEMPT=0
     PARSE_TS='import sys,datetime;s=sys.stdin.read().strip().replace("Z","+00:00");print(int(datetime.datetime.fromisoformat(s).timestamp()))'
+    if ! command -v jq >/dev/null 2>&1; then
+      echo "WARNING: jq not found - stuck-resource detection is disabled; this wait runs to its full timeout" | tee -a "$LOGFILE"
+    fi
 
     while [ "$(date +%s)" -lt "$DEADLINE" ]; do
       ATTEMPT=$((ATTEMPT + 1))

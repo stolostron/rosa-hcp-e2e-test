@@ -45,9 +45,17 @@ LOOPS = [
     ("Wait for ROSARoleConfig", "rosaroleconfig", "ROLE_CONFIG_NAME"),
 ]
 
+# Skip when jq is absent on a developer machine, but never in CI: a CI image
+# without jq would otherwise skip these tests while the loops silently lose stuck
+# detection, which is exactly what the tests exist to catch.
 needs_jq = pytest.mark.skipif(
-    shutil.which("jq") is None, reason="jq is required by the wait loops"
+    shutil.which("jq") is None and not os.environ.get("CI"),
+    reason="jq is required by the wait loops",
 )
+
+# Tools the wait loops call besides oc/aws (stubbed) and jq. Used to build a PATH
+# that has everything except jq.
+TOOLS_WITHOUT_JQ = ("date", "sleep", "tee", "grep", "python3", "cat")
 
 
 def _loop_body(name_prefix):
@@ -58,8 +66,12 @@ def _loop_body(name_prefix):
     raise AssertionError(f"no task found starting with {name_prefix!r}")
 
 
-def _run(body, stub_oc, env_extra, timeout_s=90, shell="sh"):
-    """Run a loop body with a stubbed `oc` on PATH. Returns (rc, output, secs)."""
+def _run(body, stub_oc, env_extra, timeout_s=90, shell="sh", no_jq=False):
+    """Run a loop body with a stubbed `oc` on PATH. Returns (rc, output, secs).
+
+    no_jq=True replaces PATH with only the stubs plus symlinks to the other tools
+    the loops need, so `jq` is genuinely absent whatever the host has installed.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         bindir = tmp / "bin"
@@ -77,7 +89,15 @@ def _run(body, stub_oc, env_extra, timeout_s=90, shell="sh"):
         script.write_text(body)
 
         env = dict(os.environ)
-        env["PATH"] = f"{bindir}:{env['PATH']}"
+        if no_jq:
+            shell = shutil.which(shell)  # resolve before PATH is replaced
+            for tool in TOOLS_WITHOUT_JQ:
+                found = shutil.which(tool)
+                if found:
+                    (bindir / tool).symlink_to(found)
+            env["PATH"] = str(bindir)
+        else:
+            env["PATH"] = f"{bindir}:{env['PATH']}"
         env.update(
             {
                 "LOGFILE": str(tmp / "log.txt"),
@@ -119,6 +139,28 @@ def test_exits_zero_when_resource_already_gone(prefix, kind, _name):
     assert rc == 0, f"expected success when the resource is gone, got {rc}\n{out}"
     assert secs < 10, f"should exit immediately, took {secs:.1f}s"
     assert "deleted successfully" in out
+    assert "jq not found" not in out, "warned about jq although it is installed"
+
+
+@pytest.mark.parametrize("prefix,kind,_name", LOOPS)
+def test_warns_when_jq_is_missing_so_stuck_detection_is_not_skipped_silently(
+    prefix, kind, _name
+):
+    """Without jq the deletionTimestamp is never read and stuck detection is off.
+    That must be visible in the log, not a silent fall-back to the full timeout."""
+    rc, out, secs = _run(
+        _loop_body(prefix),
+        f"""\
+        #!/bin/sh
+        echo 'Error from server (NotFound): {kind} "x" not found' >&2
+        exit 1
+        """,
+        {"TIMEOUT": "30"},
+        no_jq=True,
+    )
+    assert rc == 0, f"expected the loop to still work without jq, got {rc}\n{out}"
+    assert "jq not found" in out, f"no warning that stuck detection is disabled\n{out}"
+    assert "stuck-resource detection is disabled" in out
 
 
 @needs_jq
