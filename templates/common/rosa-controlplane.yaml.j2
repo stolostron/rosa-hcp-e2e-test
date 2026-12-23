@@ -1,0 +1,335 @@
+{% set _private = private | default(false) | bool %}
+{% set _no_cni = no_cni | default(false) | bool %}
+{% set _variant = template_variant | default('controlplane') %}
+{% if template_test_case is defined %}
+{% set _test_case = template_test_case %}
+{% elif _private %}
+{% set _test_case = 'ACM-21174-Private' %}
+{% elif _no_cni %}
+{% set _test_case = 'ACM-21174-NoCNI' %}
+{% elif _variant == 'combined' %}
+{% set _test_case = 'ACM-21174-Combined' %}
+{% else %}
+{% set _test_case = 'ACM-21174-ControlPlane' %}
+{% endif %}
+{% if purpose_tag is defined %}
+{% set _purpose = purpose_tag %}
+{% elif _variant == 'combined' or _private or _no_cni %}
+{% set _purpose = 'acm21174-combined-testing' %}
+{% else %}
+{% set _purpose = 'rosa-hcp-automation-testing' %}
+{% endif %}
+{% if _variant == 'combined' or _private or _no_cni %}
+{% set _role_automation = 'true' if (rosa_role_config is defined and (rosa_role_config.enabled | default(false) | bool)) else 'false' %}
+{% else %}
+{% set _role_automation = 'true' %}
+{% endif %}
+{% if _variant == 'combined' %}
+{% set _default_replicas = availability_zones_list | default(['us-west-2a']) | length %}
+{% else %}
+{% set _default_replicas = 2 %}
+{% endif %}
+{% if deployment_mode != 'standalone' %}
+apiVersion: cluster.open-cluster-management.io/v1
+kind: ManagedCluster
+metadata:
+  name: {{ cluster_name }}
+  namespace: {{ rosa_hcp_namespace }}
+  labels:
+    automation.acm.redhat.com/test-case: "{{ _test_case }}"
+    automation.acm.redhat.com/network-automation: "true"
+    automation.acm.redhat.com/role-automation: "{{ _role_automation }}"
+spec:
+  hubAcceptsClient: true
+---
+{% endif %}
+apiVersion: cluster.x-k8s.io/{{ capi_core_api_version | default('v1beta1') }}
+kind: Cluster
+metadata:
+  name: {{ cluster_name }}
+  namespace: {{ rosa_hcp_namespace }}
+  labels:
+    automation.acm.redhat.com/test-case: "{{ _test_case }}"
+    automation.acm.redhat.com/network-automation: "true"
+    automation.acm.redhat.com/role-automation: "{{ _role_automation }}"
+spec:
+  clusterNetwork:
+    pods:
+      cidrBlocks: ["{{ cluster_network.pod_cidr | default('10.128.0.0/14') }}"]
+  infrastructureRef:
+{% if capi_core_api_version | default('v1beta1') == 'v1beta2' %}
+    apiGroup: infrastructure.cluster.x-k8s.io
+{% else %}
+    apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+    namespace: {{ rosa_hcp_namespace }}
+{% endif %}
+    kind: ROSACluster
+    name: {{ cluster_name }}
+  controlPlaneRef:
+{% if capi_core_api_version | default('v1beta1') == 'v1beta2' %}
+    apiGroup: controlplane.cluster.x-k8s.io
+{% else %}
+    apiVersion: controlplane.cluster.x-k8s.io/v1beta2
+    namespace: {{ rosa_hcp_namespace }}
+{% endif %}
+    kind: ROSAControlPlane
+    name: {{ cluster_name }}
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+kind: ROSACluster
+metadata:
+  name: {{ cluster_name }}
+  namespace: {{ rosa_hcp_namespace }}
+  labels:
+    automation.acm.redhat.com/test-case: "{{ _test_case }}"
+    automation.acm.redhat.com/network-automation: "true"
+    automation.acm.redhat.com/role-automation: "{{ _role_automation }}"
+spec: {}
+---
+apiVersion: controlplane.cluster.x-k8s.io/v1beta2
+kind: ROSAControlPlane
+metadata:
+  name: {{ cluster_name }}
+  namespace: {{ rosa_hcp_namespace }}
+  {% if cluster_description is defined and cluster_description -%}
+  annotations:
+    cluster.x-k8s.io/description: |
+{{ cluster_description | indent(6, first=True) }}
+  {% endif -%}
+  labels:
+    automation.acm.redhat.com/test-case: "{{ _test_case }}"
+    automation.acm.redhat.com/network-automation: "true"
+    automation.acm.redhat.com/role-automation: "{{ _role_automation }}"
+spec:
+{% if byon_subnet_ids is not defined or byon_subnet_ids | length == 0 %}
+{% if cluster_private_subnets is not defined or cluster_private_subnets | length == 0 %}
+  rosaNetworkRef:
+    name: {{ cluster_name }}-network
+{% endif %}
+{% endif %}
+
+  rosaRoleConfigRef:
+    name: {{ cluster_name }}-roles
+
+  rosaClusterName: {{ cluster_name }}
+  domainPrefix: {{ domain_prefix | default(rosa_role_prefix) | default(cluster_name) }}
+  version: "{{ rcp_version | default(openshift_version) }}"
+{% if fips is defined and fips | bool %}
+  fips: "Enabled"
+{% endif %}
+  region: {{ aws_region }}
+{% if channel is defined and channel %}
+  channel: {{ channel }}
+{% endif %}
+{% if channel_group is defined and channel_group %}
+  channelGroup: {{ channel_group }}
+{% endif %}
+
+{% if _private %}
+  endpointAccess: Private
+{% else %}
+  endpointAccess: Public
+{% endif %}
+
+{% if byon_subnet_ids is defined and byon_subnet_ids | length > 0 %}
+  subnets:
+{% for subnet in byon_subnet_ids %}
+    - {{ subnet }}
+{% endfor %}
+{% if byon_availability_zones is defined and byon_availability_zones | length > 0 %}
+  availabilityZones:
+{% for az in byon_availability_zones %}
+    - {{ az }}
+{% endfor %}
+{% endif %}
+{% elif _private and cluster_private_subnets is defined and cluster_private_subnets | length > 0 %}
+  subnets:
+{% for subnet in cluster_private_subnets %}
+    - {{ subnet }}
+{% endfor %}
+{% if rosa_network_subnets is defined and rosa_network_subnets | length > 0 %}
+  availabilityZones:
+{% for subnet_info in rosa_network_subnets %}
+    - {{ subnet_info.availabilityZone }}
+{% endfor %}
+{% elif private_availability_zones is defined and private_availability_zones | length > 0 %}
+  availabilityZones:
+{% for az in private_availability_zones %}
+    - {{ az }}
+{% endfor %}
+{% endif %}
+{% endif %}
+
+  defaultMachinePoolSpec:
+    instanceType: {{ machine_pool.instance_type | default('m5.xlarge') }}
+    autoscaling:
+{% if default_autoscaling is defined and default_autoscaling | bool %}
+      minReplicas: {{ mp_min_replicas | default(2) }}
+      maxReplicas: {{ mp_max_replicas | default(4) }}
+{% else %}
+      minReplicas: {{ machine_pool.min_replicas | default(2) }}
+      maxReplicas: {{ machine_pool.max_replicas | default(2) }}
+{% endif %}
+
+  additionalTags:
+    env: {{ environment_tag | default('test') }}
+    purpose: {{ _purpose }}
+    automated: "true"
+    network-automation: "true"
+    role-automation: "{{ _role_automation }}"
+{% if _private or _no_cni %}
+    TestCase: "{{ _test_case }}"
+{% endif %}
+{% if additional_tags is defined and additional_tags %}
+{% for key, value in additional_tags.items() %}
+    {{ key }}: "{{ value }}"
+{% endfor %}
+{% endif %}
+
+  network:
+    machineCIDR: {{ cluster_network.machine_cidr | default('10.0.0.0/16') }}
+{% if _no_cni %}
+    networkType: {{ network_type | default('Other') }}
+{% endif %}
+    podCIDR: {{ cluster_network.pod_cidr | default('10.128.0.0/14') }}
+    serviceCIDR: {{ cluster_network.service_cidr | default('172.30.0.0/16') }}
+
+{% if external_oidc is defined and external_oidc | bool %}
+  enableExternalAuthProviders: true
+{% if oidc_issuer_url is defined and (oidc_issuer_url | length > 0) %}
+  externalAuthProviders:
+    - name: {{ oidc_provider_name | default('capa-e2e-oidc') }}
+      issuer:
+        issuerURL: {{ oidc_issuer_url }}
+        audiences:
+{% for aud in oidc_audiences | default([oidc_client_id | default('capa-e2e-client')]) %}
+          - {{ aud }}
+{% endfor %}
+      claimMappings:
+        username:
+          claim: {{ oidc_username_claim | default('email') }}
+          prefixPolicy: {{ oidc_username_prefix_policy | default('""') }}
+{% if oidc_groups_claim is defined and (oidc_groups_claim | length > 0) %}
+        groups:
+          claim: {{ oidc_groups_claim }}
+{% if oidc_groups_prefix is defined and (oidc_groups_prefix | length > 0) %}
+          prefix: {{ oidc_groups_prefix }}
+{% endif %}
+{% endif %}
+{% if oidc_client_id is defined and (oidc_client_id | length > 0) %}
+      oidcClients:
+        - componentName: console
+          componentNamespace: openshift-console
+          clientID: {{ oidc_client_id }}
+{% if oidc_client_secret_name is defined and (oidc_client_secret_name | length > 0) %}
+          clientSecret:
+            name: {{ oidc_client_secret_name }}
+{% endif %}
+{% endif %}
+{% endif %}
+{% endif %}
+
+{% if etcd_encryption_kms_arn is defined and etcd_encryption_kms_arn %}
+  etcdEncryptionKMSARN: {{ etcd_encryption_kms_arn }}
+{% endif %}
+
+{% if image_registry_config is defined and image_registry_config | bool %}
+  clusterRegistryConfig:
+    allowedRegistriesForImport:
+      - domainName: "{{ registry_domain | default('quay.io') }}"
+        insecure: false
+    registrySources:
+      allowedRegistries:
+        - "{{ allowed_registry | default('quay.io') }}"
+{% endif %}
+
+{% if log_forward_enabled is defined and log_forward_enabled | bool %}
+{% if (log_forward_cloudwatch_role_arn is defined and log_forward_cloudwatch_role_arn) or (log_forward_cloudwatch_log_group is defined and log_forward_cloudwatch_log_group) %}
+  cloudWatchlogForwarder:
+{% if log_forward_applications is defined and log_forward_applications %}
+    applications:
+{% for app in log_forward_applications %}
+      - {{ app }}
+{% endfor %}
+{% endif %}
+{% if log_forward_cloudwatch_role_arn is defined and log_forward_cloudwatch_role_arn %}
+    cloudWatchLogRoleArn: {{ log_forward_cloudwatch_role_arn | trim }}
+{% endif %}
+{% if log_forward_cloudwatch_log_group is defined and log_forward_cloudwatch_log_group %}
+    cloudWatchLogGroupName: {{ log_forward_cloudwatch_log_group | trim }}
+{% endif %}
+{% endif %}
+{% if (log_forward_s3_bucket is defined and log_forward_s3_bucket) or (log_forward_s3_prefix is defined and log_forward_s3_prefix) %}
+  s3LogForwarder:
+{% if log_forward_applications is defined and log_forward_applications %}
+    applications:
+{% for app in log_forward_applications %}
+      - {{ app }}
+{% endfor %}
+{% endif %}
+{% if log_forward_s3_bucket is defined and log_forward_s3_bucket %}
+    s3ConfigBucketName: {{ log_forward_s3_bucket | trim }}
+{% endif %}
+{% if log_forward_s3_prefix is defined and log_forward_s3_prefix %}
+    s3ConfigBucketPrefix: {{ log_forward_s3_prefix | trim }}
+{% endif %}
+{% endif %}
+{% endif %}
+---
+apiVersion: cluster.x-k8s.io/{{ capi_core_api_version | default('v1beta1') }}
+kind: MachinePool
+metadata:
+  name: {{ cluster_name }}
+  namespace: {{ rosa_hcp_namespace }}
+  labels:
+    automation.acm.redhat.com/test-case: "{{ _test_case }}"
+    automation.acm.redhat.com/network-automation: "true"
+    automation.acm.redhat.com/role-automation: "{{ _role_automation }}"
+spec:
+  clusterName: {{ cluster_name }}
+  replicas: {{ machine_pool.replicas | default(_default_replicas) }}
+  template:
+    spec:
+      clusterName: {{ cluster_name }}
+      bootstrap:
+        dataSecretName: ""
+      infrastructureRef:
+{% if capi_core_api_version | default('v1beta1') == 'v1beta2' %}
+        apiGroup: infrastructure.cluster.x-k8s.io
+{% else %}
+        apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+        namespace: {{ rosa_hcp_namespace }}
+{% endif %}
+        kind: ROSAMachinePool
+        name: {{ cluster_name }}
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta2
+kind: ROSAMachinePool
+metadata:
+  name: {{ cluster_name }}
+  namespace: {{ rosa_hcp_namespace }}
+  labels:
+    automation.acm.redhat.com/test-case: "{{ _test_case }}"
+    automation.acm.redhat.com/network-automation: "true"
+    automation.acm.redhat.com/role-automation: "{{ _role_automation }}"
+spec:
+  nodePoolName: {{ (rosa_role_prefix | default(domain_prefix) | default('test'))[:4] | regex_replace('-$', '') }}-np
+  instanceType: {{ machine_pool.instance_type | default('m5.xlarge') }}
+  version: "{{ rcp_version | default(openshift_version) }}"
+  volumeSize: {{ root_volume_size | default(300) }}
+{% if parallel_node_upgrade is defined and parallel_node_upgrade | int > 0 %}
+  updateConfig:
+    rollingUpdate:
+      maxSurge: {{ max_surge | default(parallel_node_upgrade) }}
+      maxUnavailable: {{ max_unavailable | default(0) }}
+{% endif %}
+{% if additional_security_groups is defined and additional_security_groups %}
+  additionalSecurityGroups:
+{% for sg in additional_security_groups %}
+    - {{ sg }}
+{% endfor %}
+{% endif %}
+{% if spot_max_price is defined and spot_max_price is not none and spot_max_price != '' %}
+  spotMarketOptions:
+    maxPrice: "{{ spot_max_price }}"
+{% endif %}
