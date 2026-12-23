@@ -881,8 +881,18 @@ def test_shell_loop_task_file_has_streaming_output():
             f"{wait_task_name} should use shell loop, not Ansible until"
         assert "retries" not in wait_t, \
             f"{wait_task_name} should use shell loop, not Ansible retries"
-        assert "for " in shell_cmd and "seq" in shell_cmd, \
-            f"{wait_task_name} should have a shell for/seq loop"
+        # A shell loop of either form is fine. The property that matters is
+        # that iteration happens in the shell (so echo streams immediately),
+        # not in Ansible. The wait loops are deadline-based `while` loops; the
+        # final-check tasks still use `for`/`seq` with a fixed count.
+        has_for_loop = "for " in shell_cmd and "seq" in shell_cmd
+        has_while_loop = "while " in shell_cmd
+        assert has_for_loop or has_while_loop, \
+            f"{wait_task_name} should iterate in the shell (for/seq or while)"
+
+        # Each attempt must emit a `FAILED - RETRYING ...` line: it streams
+        # progress to the console, and agents/knowledge_base/known_issues.json
+        # matches that wording to detect a stuck deletion.
         assert "FAILED - RETRYING" in shell_cmd, \
             f"{wait_task_name} should echo FAILED - RETRYING for agent detection"
         assert resource.lower() in shell_cmd.lower(), \
