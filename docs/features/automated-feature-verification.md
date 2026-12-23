@@ -44,8 +44,9 @@ ROSANetwork is available).
 
 Features that were not requested are not checked and have no status: they do
 not appear in the summary, the artifact, or JUnit. `long_cluster_name` is the
-one check that always runs; when it was not requested and the cluster name is
-short, it only logs `SKIP:` and records nothing.
+exception: the caller also runs it when the cluster name is longer than 20
+characters, even if it was not requested. When it was not requested and the
+name is short, it is skipped silently and records nothing.
 
 In JUnit, FAIL and UNVERIFIED are failures and WARN is `<skipped>`.
 

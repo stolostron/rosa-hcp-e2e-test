@@ -1,5 +1,7 @@
 ---
-# Feature Check: Long Cluster Name (not a registry feature, always SKIP on failure)
+# Feature Check: Long Cluster Name (not a registry feature).
+# The caller, playbooks/verify_feature_flags.yml, includes this only when the
+# cluster name is over 20 characters or long_cluster_name was requested.
 
 - name: Verify Long Cluster Name
   block:
