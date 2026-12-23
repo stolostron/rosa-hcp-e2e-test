@@ -28,6 +28,14 @@
   vars_files:
     - ../vars/vars.yml
 
+  vars:
+    # Machine pool readiness budget. Override per run, e.g.
+    #   -e machine_pool_readiness_timeout_minutes=60
+    # The budget is approximate: each poll's own run time is added to the
+    # interval, so the wait can run a little longer than the stated minutes.
+    machine_pool_readiness_timeout_minutes: 30
+    machine_pool_readiness_poll_interval: 30  # seconds
+
   tasks:
     - name: Load user variables
       ansible.builtin.include_vars: "{{ item }}"
@@ -39,6 +47,26 @@
       # password; without no_log the whole file is echoed into the captured
       # output and archived in the JUnit XML whenever a play fails.
       no_log: true
+
+    # A typo such as `60m` or `0` would otherwise reach `| int`, become 0, and
+    # quietly cut the wait to one retry (about one interval). This runs after
+    # the user variables are loaded, because include_vars outranks play vars and
+    # a value from user_vars.yml would otherwise skip the check. Nothing is
+    # created before this point.
+    - name: Validate the machine pool readiness settings
+      ansible.builtin.assert:
+        that:
+          - (machine_pool_readiness_timeout_minutes | string) is match('^[0-9]+\\Z')
+          - machine_pool_readiness_timeout_minutes | int > 0
+          - (machine_pool_readiness_poll_interval | string) is match('^[0-9]+\\Z')
+          - machine_pool_readiness_poll_interval | int > 0
+          - machine_pool_readiness_poll_interval | int <= machine_pool_readiness_timeout_minutes | int * 60
+        fail_msg: >-
+          machine_pool_readiness_timeout_minutes ({{ machine_pool_readiness_timeout_minutes }})
+          and machine_pool_readiness_poll_interval ({{ machine_pool_readiness_poll_interval }})
+          must be positive whole numbers, and the interval in seconds must not
+          exceed the timeout in minutes x 60.
+        quiet: true
 
     - name: Set cluster credentials
       no_log: true
@@ -236,8 +264,8 @@
       until: >
         pool_status.stdout is defined and
         pool_status.stdout.split('|')[0] == 'true'
-      retries: 60
-      delay: 30
+      retries: "{{ [((machine_pool_readiness_timeout_minutes | int * 60) / ([machine_pool_readiness_poll_interval | int, 1] | max)) | int, 1] | max }}"
+      delay: "{{ [machine_pool_readiness_poll_interval | int, 1] | max }}"
       failed_when: false
       changed_when: false
 
@@ -274,9 +302,12 @@
     - name: Verify pool is ready
       ansible.builtin.fail:
         msg: |
-          ROSAMachinePool {{ pool_name }} did not become ready within 30 minutes.
+          ROSAMachinePool {{ pool_name }} did not become ready within {{ machine_pool_readiness_timeout_minutes }} minutes.
           Ready: {{ final_ready }}
           Replicas: {{ final_replicas }}
+
+          To allow longer, re-run with:
+            -e machine_pool_readiness_timeout_minutes=60
 
           This gate gates on .status.ready / .status.replicas, which only the CAPA
           controller writes. An empty status with a healthy pool in AWS means the
