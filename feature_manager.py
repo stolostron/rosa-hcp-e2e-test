@@ -266,9 +266,7 @@ class FeatureManager:
         ocp_ver = _version_tuple(version)
         for feat_id in features:
             avail = self._feature_availability.get(feat_id, {})
-            min_ver = avail.get("min_version") or self._features.get(feat_id, {}).get(
-                "min_version"
-            )
+            min_ver = avail.get("min_version")
             max_ver = avail.get("max_version")
             if min_ver and ocp_ver < _version_tuple(min_ver):
                 return False
@@ -409,7 +407,7 @@ class FeatureManager:
                 continue
 
             avail = self._feature_availability.get(feat_id, {})
-            min_ver = avail.get("min_version") or feat.get("min_version")
+            min_ver = avail.get("min_version")
 
             if ocp_ver and min_ver and ocp_ver < _version_tuple(min_ver):
                 continue

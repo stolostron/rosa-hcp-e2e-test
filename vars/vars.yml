@@ -26,7 +26,6 @@ provider_config_path: "providers/{{ cloud_provider }}"
 
 #==== Version Management ====
 openshift_version: "4.22.6"                  # Default OpenShift version (resolved to latest available via OCM)
-supported_versions: ["4.18", "4.19", "4.20", "4.21", "4.22", "5.0"]
 schemas_path: "templates/schemas"
 version_compatibility_file: "{{ schemas_path }}/version-compatibility.yml"
 

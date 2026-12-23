@@ -347,7 +347,6 @@ suites:
         default: false
         k8s_field: ".spec.enableExternalAuthProviders"
         resource: ROSAControlPlane
-        min_version: "4.19"
 
       - id: break_glass_credentials
         name: Break Glass Credentials
@@ -358,7 +357,6 @@ suites:
         default: null
         k8s_field: ".spec.externalAuthProviders"
         resource: ROSAControlPlane
-        min_version: "4.19"
         playbook: playbooks/verify_break_glass_credentials.yml
 
       - id: security_groups
@@ -394,8 +392,6 @@ suites:
         default: false
         k8s_field: ".spec.fips"
         resource: ROSAControlPlane
-        min_version: "4.21"
-
   - id: machine-pool-scaling
     name: Machine Pool & Auto-Scaling
     description: Worker node pools, autoscaling, and upgrade strategies
@@ -569,7 +565,6 @@ suites:
         default: false
         k8s_field: ".spec.network.networkType"
         resource: ROSAControlPlane
-        min_version: "4.19"
 
   - id: storage-registry
     name: Storage & Registry

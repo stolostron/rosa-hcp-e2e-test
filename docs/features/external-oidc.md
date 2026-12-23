@@ -97,7 +97,7 @@ Checked by `tasks/features/verify_external_oidc.yml`:
 | `test_external_oidc_custom_audiences` | `tests/test_feature_manager.py` | Custom audiences list (3 templates) |
 | `test_external_oidc_custom_provider_name` | `tests/test_feature_manager.py` | Custom provider name (3 templates) |
 | `test_external_oidc_custom_prefix_policy` | `tests/test_feature_manager.py` | Custom `prefixPolicy` value (3 templates) |
-| `test_external_oidc_feature_metadata` | `tests/test_feature_manager.py` | Registry: resource, k8s_field, min_version |
+| `test_external_oidc_feature_metadata` | `tests/test_feature_manager.py` | Registry resource/k8s_field; compatibility min_version |
 | `test_external_oidc_var_mapping` | `tests/test_feature_manager.py` | `external_oidc` in resolved extra vars |
 | `test_external_oidc_alias` | `tests/test_feature_manager.py` | CLI alias `external-oidc` resolves to `external_oidc` |
 | `test_external_oidc_rejected_on_418` | `tests/test_feature_manager.py` | Version gate rejects 4.18 |
