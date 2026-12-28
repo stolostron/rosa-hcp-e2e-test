@@ -77,21 +77,31 @@ def _run_ansible_resolver(variables):
             {
                 "openshift_version": "4.21.0",
                 "resolved_openshift_version": "4.22.6",
-                "template_name": "rosa-controlplane-only",
+                "template_name": "rosa-controlplane",
                 "template_category": "features",
             },
-            "version-specific",
-            "/templates/versions/4.22/features/rosa-controlplane-only.yaml.j2",
+            "common",
+            "/templates/common/rosa-controlplane.yaml.j2",
         ),
         (
             "unresolved version falls back to openshift_version",
             {
                 "openshift_version": "4.22.6",
-                "template_name": "rosa-controlplane-only",
+                "template_name": "rosa-controlplane",
                 "template_category": "features",
             },
+            "common",
+            "/templates/common/rosa-controlplane.yaml.j2",
+        ),
+        (
+            "version-specific template is used when present",
+            {
+                "openshift_version": "4.20.0",
+                "template_name": "rosa-control-plane",
+                "template_category": "cluster-configs",
+            },
             "version-specific",
-            "/templates/versions/4.22/features/rosa-controlplane-only.yaml.j2",
+            "/templates/versions/4.20/cluster-configs/rosa-control-plane.yaml.j2",
         ),
         (
             "common template is the final fallback",
@@ -126,7 +136,7 @@ def test_resolver_paths_and_fallback(case, variables, expected_source, expected_
 @pytest.mark.parametrize(
     "version,name,category",
     [
-        ("4.22.6", "rosa-controlplane-only", "features"),
+        ("4.22.6", "rosa-controlplane", "features"),
         ("5.0.0-rc.0", "rosa-role-config", "features"),
     ],
 )

@@ -1,22 +1,25 @@
 {
   "name": "CAPA Private (PrivateLink) Cluster Provisioning - OpenShift 5.0 RC",
-  "description": "Provision a ROSA HCP PrivateLink cluster using CAPA with automated network and role configuration on OpenShift 5.0.0-ec.6, candidate channel. The ROSAControlPlane sets endpointAccess: Private, disabling the public API server and public ingress so all access is via AWS PrivateLink (ACM-21174-Private).",
+  "description": "Provision a ROSA HCP PrivateLink cluster using CAPA with automated network and role configuration on OpenShift 5.0.0-rc.0, candidate channel. The ROSAControlPlane sets endpointAccess: Private, disabling the public API server and public ingress so all access is via AWS PrivateLink (ACM-21174-Private).",
   "tags": ["rosa", "hcp", "provisioning", "network-automation", "role-automation", "private", "privatelink", "5.0", "features"],
   "playbooks": [
     {
       "name": "Create CAPA Private Cluster",
       "file": "playbooks/create_rosa_hcp_cluster.yml",
-      "description": "Provisions a ROSA HCP PrivateLink cluster (endpointAccess: Private) using CAPA with ROSANetwork and ROSARoleConfig automation on OpenShift 5.0.0-ec.6, candidate channel",
+      "description": "Provisions a ROSA HCP PrivateLink cluster (endpointAccess: Private) using CAPA with ROSANetwork and ROSARoleConfig automation on OpenShift 5.0.0-rc.0, candidate channel",
       "test_case_id": "ACM-21174-Private",
       "extra_vars": {
-        "openshift_version": "5.0.0-ec.6",
+        "openshift_version": "5.0",
         "channel_group": "candidate",
         "create_rosa_network": true,
         "create_rosa_role_config": true,
         "vpc_cidr_block": "10.0.0.0/16",
         "availability_zone_count": 2,
-        "cluster_template_name": "rosa-controlplane-only",
+        "cluster_template_name": "rosa-controlplane",
         "selected_template_category": "features",
+        "template_test_case": "ACM-21174-Private",
+        "template_test_case_tag": true,
+        "purpose_tag": "acm21174-combined-testing",
         "private": true
       }
     }

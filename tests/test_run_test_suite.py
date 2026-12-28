@@ -846,6 +846,21 @@ def test_unpinned_family_passes_through():
     assert "pins OpenShift" not in out
 
 
+def test_direct_suite_family_uses_the_registry_pin():
+    """A direct suite run gets the same version_overrides as a scenario."""
+    import json
+
+    runner = _make_runner(extra_vars={"openshift_version": "5.0"})
+    suite = runner.load_test_suite("22-rosa-hcp-private")
+    playbook = suite["playbooks"][0]
+    cmd = runner._build_ansible_cmd(BASE_DIR / playbook["file"], playbook)
+    variables = json.loads(cmd[cmd.index("-e") + 1])
+
+    assert variables["openshift_version"] == _registry_pin()
+    assert variables["channel_group"] == "candidate"
+    assert variables["cluster_template_name"] == "rosa-controlplane"
+
+
 def _validate_scenario(scenario, prefix="tf1", extra=()):
     """--validate-only for an arbitrary scenario; returns stdout."""
     import subprocess

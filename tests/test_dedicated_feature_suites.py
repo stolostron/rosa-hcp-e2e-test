@@ -55,7 +55,7 @@ def test_dedicated_suite_renders_feature(suite_id, version, channel_group, tmp_p
                 key, value = value.split("=", 1)
                 variables[key] = value
 
-    expected_version = version or "5.0.0-ec.6"
+    expected_version = version or "5.0.0-rc.0"
     assert variables["openshift_version"] == expected_version
     assert variables["channel_group"] == (channel_group or "candidate")
     assert variables["create_rosa_network"] is True

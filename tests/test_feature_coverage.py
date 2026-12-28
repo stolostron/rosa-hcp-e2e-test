@@ -15,6 +15,7 @@ import yaml
 BASE_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BASE_DIR / "scripts"))
 import resolve_template  # noqa: E402
+
 REGISTRY = BASE_DIR / "templates/schemas/feature-registry.yml"
 SETUP_TASKS = BASE_DIR / "tasks/features/setup_feature_verification.yml"
 FEATURES_DIR = BASE_DIR / "tasks/features"
@@ -63,14 +64,10 @@ def test_external_features_are_cli_features():
 # Defaults: the registry, the templates and the checks state the same value
 # ----------------------------------------------------------------------------
 
+TEMPLATE_VERSIONS = ("4.21", "4.22", "5.0")
 TEMPLATES = [
-    Path(
-        resolve_template.resolve(
-            version, name.removesuffix(".yaml.j2"), "features"
-        )["path"]
-    )
-    for version in ("4.21", "4.22", "5.0")
-    for name in ("rosa-controlplane-only.yaml.j2", "rosa-combined-automation.yaml.j2")
+    Path(resolve_template.resolve(version, "rosa-controlplane", "features")["path"])
+    for version in TEMPLATE_VERSIONS
 ]
 CHECKS = sorted(FEATURES_DIR.glob("verify_*.yml"))
 
@@ -111,25 +108,21 @@ def test_a_template_states_one_default_per_variable():
         assert not multiple, f"{path.relative_to(BASE_DIR)}: {multiple}"
 
 
-def test_versions_agree_on_template_defaults():
-    """Versions of one template variant may differ only where the exception says so.
+def test_versions_resolve_the_same_base():
+    """Every supported version uses the shared control-plane base."""
+    assert len(set(TEMPLATES)) == 1
 
-    The two variants (controlplane-only, combined-automation) have their own
-    defaults -- purpose_tag, for one -- so they are compared separately.
-    """
-    for variant in (
-        "rosa-controlplane-only.yaml.j2",
-        "rosa-combined-automation.yaml.j2",
-    ):
-        files = [path for path in TEMPLATES if path.name == variant]
-        by_file = {path: _literal_defaults([path]) for path in files}
-        for var, values in _literal_defaults(files).items():
-            if var in MULTI_CONTEXT_DEFAULTS:
-                continue
-            assert len(values) == 1, (
-                f"{variant}: {var} defaults differ across versions: "
-                f"{ {str(p.relative_to(BASE_DIR)): sorted(by_file[p].get(var, [])) for p in files if by_file[p].get(var)} }"
-            )
+
+def test_versions_agree_on_template_defaults():
+    """The shared base states one default per variable."""
+    by_file = {path: _literal_defaults([path]) for path in TEMPLATES}
+    for var, values in _literal_defaults(TEMPLATES).items():
+        if var in MULTI_CONTEXT_DEFAULTS:
+            continue
+        assert len(values) == 1, (
+            f"{var} defaults differ across versions: "
+            f"{ {str(p.relative_to(BASE_DIR)): sorted(by_file[p].get(var, [])) for p in TEMPLATES if by_file[p].get(var)} }"
+        )
 
 
 def test_template_and_check_defaults_agree():

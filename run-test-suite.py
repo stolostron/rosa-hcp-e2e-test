@@ -173,6 +173,11 @@ class TestSuiteRunner:
 
         self.verbosity = verbosity
         self.suite_label = None  # For generating descriptive filenames
+        # Exact builds for release families that OCM cannot resolve from a
+        # bare family (for example 5.0). Applied to direct suite runs as well
+        # as scenarios; an exact build from the caller is always honoured.
+        self.version_overrides = self._load_version_overrides()
+
         # Used to tell this run's feature-verification artifact from a stale one.
         self._started_at = time.time()
         # Ansible output preserved as <system-out> when a suite's testcases were
@@ -398,6 +403,16 @@ class TestSuiteRunner:
                 )
         return suites
 
+    def _load_version_overrides(self) -> Dict:
+        """Read scenario_defaults.version_overrides from the feature registry."""
+        registry = self.base_dir / "templates" / "schemas" / "feature-registry.yml"
+        try:
+            data = yaml.safe_load(registry.read_text()) or {}
+        except (OSError, yaml.YAMLError):
+            return {}
+        defaults = data.get("scenario_defaults") or {}
+        return defaults.get("version_overrides") or {}
+
     def _build_ansible_cmd(self, playbook_path: Path, playbook: Dict) -> List[str]:
         """Build the ansible-playbook command with appropriate variables."""
         cmd = ["ansible-playbook", str(playbook_path)]
@@ -411,6 +426,17 @@ class TestSuiteRunner:
         if "extra_vars" in playbook:
             all_vars.update(playbook["extra_vars"])
         all_vars.update(self.extra_vars)  # Command-line overrides JSON
+
+        # A suite may name a release family (for example 5.0) that OCM cannot
+        # resolve without an exact build. Apply the registry pin here so direct
+        # suite runs get the same version_overrides behavior as --scenario.
+        version = all_vars.get("openshift_version")
+        if isinstance(version, str):
+            family = ".".join(version.split(".")[:2])
+            if version == family:
+                overrides = self.version_overrides.get(family) or {}
+                if overrides:
+                    all_vars = {**all_vars, **overrides}
 
         # Pass every variable in one JSON object. This keeps strings with
         # spaces intact (no key=value word splitting) and preserves booleans,

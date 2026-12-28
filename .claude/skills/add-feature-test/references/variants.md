@@ -31,7 +31,7 @@ template at all:
   comment next to the registry entry saying the mapped var is only the enable flag).
 - `availability_zones` → `availability_zone_count` is defaulted in the same task and
   feeds `rosa_network_config.availability_zones`, which
-  `templates/versions/<ver>/features/rosa-network-config.yaml.j2` loops over to build
+  `templates/common/rosa-network-config.yaml.j2` loops over to build
   the ROSANetwork. **Any ROSANetwork feature renders through that third template, not
   the two in Step 3.**
 

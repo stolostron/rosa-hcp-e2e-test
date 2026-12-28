@@ -48,7 +48,7 @@ sys.path.insert(0, str(BASE / "scripts"))
 import resolve_template  # noqa: E402
 
 TEMPLATE_VERSIONS = ("4.22", "5.0")
-TEMPLATES = ("rosa-controlplane-only.yaml.j2", "rosa-combined-automation.yaml.j2")
+TEMPLATES = ("rosa-controlplane.yaml.j2",)
 NETWORK_TEMPLATE = "rosa-network-config.yaml.j2"
 # The same table suite 21 builds crd_field_map from.
 CRD_FOR_RESOURCE = yaml.safe_load(
@@ -226,7 +226,7 @@ def reads_var(body, var):
 
     A plain `var in body` substring test is not enough, because template variables
     share prefixes. `private` occurs inside `cluster_private_subnets`, so deleting
-    every `{% if private %}` block from rosa-controlplane-only.yaml.j2 would leave
+    every `{% if private %}` block from the shared control-plane base would leave
     the substring behind and the seam would still report ok -- the half-wired
     feature this check exists to catch.
 
@@ -298,9 +298,8 @@ def check_template_seam(rep, feat, var):
             # Only a consumer on the *provisioning* path earns the downgrade to a
             # warning, and the exclusions matter:
             #   templates/ -- a sibling template must not excuse a missing one.
-            #     Dropping the block from rosa-controlplane-only.yaml.j2 while
-            #     leaving it in rosa-combined-automation.yaml.j2 is exactly the
-            #     half-wired feature this check is for.
+            #     Dropping the block from the shared control-plane base is
+            #     exactly the half-wired feature this check is for.
             #   the verification layer -- tasks/features/ and
             #     verify_feature_flags.yml name feature *ids*, and for a feature
             #     whose var equals its id (fips, no_cni) every one of those
@@ -425,22 +424,18 @@ def verify(feature_id, quiet=False):
         )
     else:
         check_template_seam(rep, feat, var)
-    same = all(
-        (BASE / f"templates/versions/4.22/features/{n}").read_bytes()
-        == (BASE / f"templates/versions/5.0/features/{n}").read_bytes()
-        for n in TEMPLATES
-    )
-    differing = [
-        n
-        for n in TEMPLATES
-        if (BASE / f"templates/versions/4.22/features/{n}").read_bytes()
-        != (BASE / f"templates/versions/5.0/features/{n}").read_bytes()
-    ]
+    resolved = {
+        version: resolve_template.resolve(version, "rosa-controlplane", "features")[
+            "path"
+        ]
+        for version in TEMPLATE_VERSIONS
+    }
+    same = len(set(resolved.values())) == 1
     rep.check(
         "step3",
-        "5.0 templates byte-identical to 4.22",
+        "4.22 and 5.0 resolve the same control-plane base",
         same,
-        f"differs: {', '.join(differing)}" if differing else "",
+        f"resolved: {resolved}" if not same else "",
     )
 
     # ---- Steps 4 & 5: verification wiring --------------------------------------

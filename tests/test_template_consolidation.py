@@ -19,16 +19,14 @@ sys.path.insert(0, str(BASE_DIR / "scripts"))
 import resolve_template  # noqa: E402
 
 CONTROL_PLANE_VERSIONS = ("4.20", "4.21", "4.22", "5.0")
-CONTROL_PLANE_TEMPLATES = (
-    "rosa-controlplane-only.yaml.j2",
-    "rosa-combined-automation.yaml.j2",
-)
+CONTROL_PLANE_TEMPLATES = ("rosa-controlplane.yaml.j2",)
 NETWORK_VERSIONS = ("4.19", "4.20", "4.21", "4.22", "5.0")
 ROLE_VERSIONS = ("4.18", "4.19", "4.20", "4.21", "4.22", "5.0")
 CLUSTER_CONFIG_VERSIONS = ("4.18", "4.19", "4.20")
 
-# Files the resolver can select. Keeping this inventory explicit makes a newly
-# orphaned template fail CI.
+# Version files still used by a live path. The control-plane, network and
+# role-config feature templates now resolve to the shared bases. The 4.20
+# cluster-config template remains for the non-automated provisioning path.
 EXPECTED_VERSION_FILES = {
     "4.18/cluster-configs/rosa-control-plane.yaml.j2",
     "4.18/features/rosa-role-config.yaml.j2",
@@ -36,24 +34,6 @@ EXPECTED_VERSION_FILES = {
     "4.19/features/rosa-network-config.yaml.j2",
     "4.19/features/rosa-role-config.yaml.j2",
     "4.20/cluster-configs/rosa-control-plane.yaml.j2",
-    "4.20/features/rosa-combined-automation.yaml.j2",
-    "4.20/features/rosa-controlplane-only.yaml.j2",
-    "4.20/features/rosa-network-config.yaml.j2",
-    "4.20/features/rosa-role-config.yaml.j2",
-    "4.21/features/rosa-combined-automation.yaml.j2",
-    "4.21/features/rosa-controlplane-only.yaml.j2",
-    "4.21/features/rosa-network-config.yaml.j2",
-    "4.21/features/rosa-role-config.yaml.j2",
-    "4.22/features/rosa-combined-automation.yaml.j2",
-    "4.22/features/rosa-controlplane-only.yaml.j2",
-    "4.22/features/rosa-network-config.yaml.j2",
-    "4.22/features/rosa-role-config.yaml.j2",
-    "5.0/features/rosa-combined-automation.yaml.j2",
-    "5.0/features/rosa-controlplane-only.yaml.j2",
-    "5.0/features/rosa-network-config.yaml.j2",
-    "5.0/features/rosa-no-cni-cluster.yaml.j2",
-    "5.0/features/rosa-private-cluster.yaml.j2",
-    "5.0/features/rosa-role-config.yaml.j2",
 }
 
 BASE_VARS = {
@@ -168,62 +148,7 @@ def test_control_plane_contract(version, template_name, capi_api):
     assert control_plane["spec"]["rosaRoleConfigRef"]["name"] == "test-cluster-roles"
     assert documents["ROSAMachinePool"]["spec"]["version"] == f"{version}.0"
 
-    # 4.20 and 4.21 use v1beta1 for core CAPI resources. Later versions use
-    # the value detected on the hub.
-    expected_capi = "v1beta1" if version in {"4.20", "4.21"} else capi_api
-    assert documents["Cluster"]["apiVersion"] == f"cluster.x-k8s.io/{expected_capi}"
-
-
-@pytest.mark.parametrize("version", CONTROL_PLANE_VERSIONS)
-def test_combined_automation_resource_contract(version):
-    path = _version_template(version, "rosa-combined-automation.yaml.j2")
-    documents = _by_kind(_render(path, version))
-
-    # 4.20/4.21 create automation resources inline. 4.22/5.0 reference the
-    # resources created by the provisioning tasks.
-    inline = version in {"4.20", "4.21"}
-    assert ("ROSANetwork" in documents) is inline
-    assert ("ROSARoleConfig" in documents) is inline
-
-
-@pytest.mark.parametrize(
-    "template_name,extra_vars,expected",
-    [
-        (
-            "rosa-private-cluster.yaml.j2",
-            {
-                "private": True,
-                "cluster_private_subnets": ["subnet-1234abcd"],
-                "rosa_network_subnets": [
-                    {
-                        "availabilityZone": "us-west-2a",
-                        "privateSubnet": "subnet-1234abcd",
-                    }
-                ],
-            },
-            ("endpointAccess", "Private"),
-        ),
-        (
-            "rosa-no-cni-cluster.yaml.j2",
-            {"no_cni": True},
-            ("network", "networkType", "Other"),
-        ),
-    ],
-)
-def test_dedicated_50_template_contract(template_name, extra_vars, expected):
-    path = _version_template("5.0", template_name)
-    documents = _by_kind(_render(path, "5.0", extra_vars))
-
-    assert {"ROSANetwork", "ROSARoleConfig", "ROSAControlPlane"} <= documents.keys()
-    control_plane = documents["ROSAControlPlane"]["spec"]
-    if len(expected) == 2:
-        field, value = expected
-        assert control_plane[field] == value
-        assert control_plane["subnets"] == ["subnet-1234abcd"]
-        assert control_plane["availabilityZones"] == ["us-west-2a"]
-    else:
-        field, subfield, value = expected
-        assert control_plane[field][subfield] == value
+    assert documents["Cluster"]["apiVersion"] == f"cluster.x-k8s.io/{capi_api}"
 
 
 @pytest.mark.parametrize("version", NETWORK_VERSIONS)
@@ -236,8 +161,8 @@ def test_network_contract(version):
     assert network["spec"]["region"] == "us-west-2"
     assert network["spec"]["availabilityZones"] == ["us-west-2a", "us-west-2b"]
 
-    # 4.19/4.20 use tags; 4.21+ uses stackTags.
-    expected_key = "tags" if version in {"4.19", "4.20"} else "stackTags"
+    # The legacy 4.19 template uses tags; the shared base uses stackTags.
+    expected_key = "tags" if version == "4.19" else "stackTags"
     assert expected_key in network["spec"]
 
 
@@ -254,7 +179,7 @@ def test_role_config_contract(version):
         assert role["apiVersion"] == "infrastructure.cluster.x-k8s.io/v1beta2"
         assert role["spec"]["accountRoleConfig"]["version"] == f"{version}.0"
 
-    assert ("credentialsSecretRef" in role["spec"]) is (version in {"4.19", "4.20"})
+    assert ("credentialsSecretRef" in role["spec"]) is (version == "4.19")
 
 
 @pytest.mark.parametrize("version", CLUSTER_CONFIG_VERSIONS)

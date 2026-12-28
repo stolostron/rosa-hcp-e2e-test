@@ -53,8 +53,7 @@ additionalTags:
 ```
 
 The `purpose` tag default varies by template:
-- `rosa-combined-automation`: `acm21174-combined-testing`
-- `rosa-controlplane-only`: `rosa-hcp-automation-testing`
+- The shared control-plane base defaults to `rosa-hcp-automation-testing`; the private and no-CNI suites pass `acm21174-combined-testing` explicitly.
 
 When `--feature tags` is used, the CI defaults are merged on top:
 

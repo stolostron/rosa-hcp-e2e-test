@@ -62,9 +62,9 @@ valid only on versions where *every* feature is available, so one 4.22 feature m
 the whole group 4.22+. Check `scenario_versions()` before and after, tell the user,
 and give them the explicit-flags fallback for older versions.
 
-**5.0 templates must stay byte-identical to 4.22**, apart from the two version-
-specific files named in `TestVersionTemplateParity.VERSION_SPECIFIC`. If a feature
-genuinely must differ, change the test deliberately and say why.
+**The shared base serves every version.** Do not copy it into a version directory.
+If a feature genuinely must differ by version, add a version-specific override
+deliberately and test it; otherwise edit the common base.
 
 **Suite JSON is a closed schema.** `templates/schemas/test-suite-schema.json` has
 `additionalProperties: false`, so any key `run-test-suite.py` does not read fails

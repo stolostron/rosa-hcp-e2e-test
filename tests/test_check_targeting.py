@@ -12,6 +12,7 @@ import json
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -19,6 +20,9 @@ import pytest
 import yaml
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BASE_DIR / "scripts"))
+import resolve_template  # noqa: E402
+
 FEATURES_DIR = BASE_DIR / "tasks/features"
 SETUP_TASKS = FEATURES_DIR / "setup_feature_verification.yml"
 
@@ -378,11 +382,9 @@ def test_checks_write_no_fixed_tmp_files():
 # Input -> template -> check agree
 # ----------------------------------------------------------------------------
 
-TEMPLATE_ROOT = BASE_DIR / "templates" / "versions"
 PAIR_TEMPLATES = [
-    TEMPLATE_ROOT / v / "features" / name
-    for v in ("4.21", "4.22", "5.0")
-    for name in ("rosa-controlplane-only.yaml.j2", "rosa-combined-automation.yaml.j2")
+    Path(resolve_template.resolve(version, "rosa-controlplane", "features")["path"])
+    for version in ("4.21", "4.22", "5.0")
 ]
 
 
