@@ -103,6 +103,16 @@ def _run_ansible_resolver(variables):
             "common",
             "/templates/common/rosa-ocm-role.yaml.j2",
         ),
+        (
+            "shared base is the final fallback",
+            {
+                "openshift_version": "4.22.6",
+                "template_name": "rosa-controlplane",
+                "template_category": "features",
+            },
+            "common",
+            "/templates/common/rosa-controlplane.yaml.j2",
+        ),
     ],
 )
 def test_resolver_paths_and_fallback(case, variables, expected_source, expected_suffix):
