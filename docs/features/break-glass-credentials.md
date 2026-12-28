@@ -101,7 +101,7 @@ This sets `enableExternalAuthProviders: true` on the ROSAControlPlane CR. The
 the cluster must be provisioned with external auth first — it cannot be enabled
 after creation.
 
-The provisioning template (`templates/versions/4.22/features/rosa-combined-automation.yaml.j2`)
+The provisioning template (`templates/common/rosa-controlplane.yaml.j2`)
 renders the following when `external_oidc` is enabled:
 
 ```yaml

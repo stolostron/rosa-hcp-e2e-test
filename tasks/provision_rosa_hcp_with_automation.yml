@@ -355,7 +355,7 @@
       ansible.builtin.set_fact:
         cluster_template_name: >-
           {%- if cluster_template_name is defined and cluster_template_name -%}{{ cluster_template_name }}{%- elif (create_rosa_roles | bool) or (create_rosa_network
-          | bool) -%}rosa-controlplane-only{%- else -%}rosa-control-plane{%- endif -%}
+          | bool) -%}rosa-controlplane{%- else -%}rosa-control-plane{%- endif -%}
         selected_template_category: >-
           {%- if selected_template_category is defined and selected_template_category -%}{{ selected_template_category }}{%- elif (create_rosa_roles | bool) or (create_rosa_network
           | bool) -%}features{%- else -%}cluster-configs{%- endif -%}
@@ -365,7 +365,7 @@
         msg: |
           Selected template: {{ cluster_template_name }}
           Template category: {{ selected_template_category }}
-          Template path: templates/versions/{{ openshift_version }}/{{ selected_template_category }}/{{ cluster_template_name }}.yaml.j2
+          Template file: resolved by template_resolver from the version directory or common base
 
     - name: Build availability zones list from count
       ansible.builtin.set_fact:

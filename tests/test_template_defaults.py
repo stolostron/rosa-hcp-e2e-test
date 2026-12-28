@@ -1,48 +1,44 @@
 #!/usr/bin/env python3
 """
-Tests for Jinja2 template defaults and API versions.
+Tests for the shared Jinja2 template defaults and API versions.
 
-Validates templates in templates/versions/4.20-4.22/features/:
+Validates the common control-plane, network and role-config bases:
     - defaultMachinePoolSpec min <= max and both > 0
     - MachinePool replicas > 0
-    - Correct API versions (v1beta2 for Cluster/MachinePool on 4.22+,
-      v1beta1 on older; v1beta2 for ROSAMachinePool/ROSAControlPlane/ROSACluster)
+    - Cluster/MachinePool use the detected core CAPI API version
+    - ROSAMachinePool/ROSAControlPlane/ROSACluster use v1beta2
 
 Templates are Jinja2 and not valid YAML, so we use regex for extraction.
 """
 
 import re
+import sys
 from pathlib import Path
 
 import pytest
 
 BASE_DIR = Path(__file__).parent.parent
-TEMPLATES_BASE = BASE_DIR / "templates" / "versions"
+sys.path.insert(0, str(BASE_DIR / "scripts"))
+import resolve_template  # noqa: E402
 
-# Versions with feature templates
-TEMPLATE_VERSIONS = ["4.20", "4.21", "4.22"]
+TEMPLATE_VERSIONS = ["4.20", "4.21", "4.22", "5.0"]
+LIVE_TEMPLATES = {
+    "controlplane": "rosa-controlplane",
+    "network": "rosa-network-config",
+    "role": "rosa-role-config",
+}
 
 
-def _collect_j2_templates():
-    """Collect all .j2 template files across supported versions."""
-    templates = []
-    for version in TEMPLATE_VERSIONS:
-        features_dir = TEMPLATES_BASE / version / "features"
-        if features_dir.exists():
-            for f in sorted(features_dir.glob("*.j2")):
-                templates.append(f)
-    return templates
+def _resolved_template(name):
+    return Path(resolve_template.resolve("4.22", name, "features")["path"])
+
+
+ALL_J2_TEMPLATES = [_resolved_template(name) for name in LIVE_TEMPLATES.values()]
 
 
 def _template_id(path):
-    """Return a short ID like '4.20/rosa-controlplane-only.yaml.j2'."""
-    parts = path.parts
-    # Find the version part
-    idx = parts.index("versions")
-    return "/".join(parts[idx + 1:])
-
-
-ALL_J2_TEMPLATES = _collect_j2_templates()
+    """Return a short ID like 'rosa-controlplane.yaml.j2'."""
+    return path.name
 
 
 def _extract_default_values(text, key):
@@ -52,8 +48,7 @@ def _extract_default_values(text, key):
         key: {{ expr | default(N) }}
         key: {{ expr | default('N') }}
     """
-    # Match lines like "minReplicas: {{ ... | default(2) }}"
-    pattern = rf'{key}:\s*\{{\{{[^}}]*\|\s*default\((\d+)\)\s*\}}\}}'
+    pattern = rf"{key}:\s*\{{\{{[^}}]*\|\s*default\((\d+)\)\s*\}}\}}"
     return [int(m) for m in re.findall(pattern, text)]
 
 
@@ -63,21 +58,33 @@ def _extract_replicas_defaults(text):
     Matches patterns like:
         replicas: {{ expr | default(2) }}
     """
-    pattern = r'replicas:\s*\{\{[^}]*\|\s*default\((\d+)\)\s*\}\}'
+    pattern = r"replicas:\s*\{\{[^}]*\|\s*default\((\d+)\)\s*\}\}"
     return [int(m) for m in re.findall(pattern, text)]
+
+
+def test_template_collection_is_not_empty():
+    assert ALL_J2_TEMPLATES, "no live templates were resolved"
+
+
+def test_every_version_resolves_the_shared_bases():
+    for version in TEMPLATE_VERSIONS:
+        for name in LIVE_TEMPLATES.values():
+            resolved = resolve_template.resolve(version, name, "features")
+            assert resolved["source"] == "common"
+            assert Path(resolved["path"]).parent == BASE_DIR / "templates" / "common"
 
 
 # ================================================================
 # defaultMachinePoolSpec Constraints
 # ================================================================
 
+
 @pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
 def test_min_replicas_greater_than_zero(template):
     text = template.read_text()
     mins = _extract_default_values(text, "minReplicas")
     for val in mins:
-        assert val > 0, \
-            f"{template.name}: minReplicas default({val}) must be > 0"
+        assert val > 0, f"{template.name}: minReplicas default({val}) must be > 0"
 
 
 @pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
@@ -85,8 +92,7 @@ def test_max_replicas_greater_than_zero(template):
     text = template.read_text()
     maxes = _extract_default_values(text, "maxReplicas")
     for val in maxes:
-        assert val > 0, \
-            f"{template.name}: maxReplicas default({val}) must be > 0"
+        assert val > 0, f"{template.name}: maxReplicas default({val}) must be > 0"
 
 
 @pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
@@ -99,81 +105,73 @@ def test_min_replicas_lte_max_replicas(template):
         # Check that every min is <= every max found in the same template
         for min_val in mins:
             for max_val in maxes:
-                assert min_val <= max_val, \
-                    f"{template.name}: minReplicas default({min_val}) > " \
+                assert min_val <= max_val, (
+                    f"{template.name}: minReplicas default({min_val}) > "
                     f"maxReplicas default({max_val})"
+                )
 
 
 # ================================================================
 # MachinePool Replicas
 # ================================================================
 
+
 @pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
 def test_machinepool_replicas_greater_than_zero(template):
     text = template.read_text()
     replicas = _extract_replicas_defaults(text)
     for val in replicas:
-        assert val > 0, \
-            f"{template.name}: replicas default({val}) must be > 0"
+        assert val > 0, f"{template.name}: replicas default({val}) must be > 0"
 
 
 # ================================================================
-# API Version: MachinePool uses correct version per OCP release
+# API Version: MachinePool uses the detected core CAPI version
 # ================================================================
+
 
 @pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
-def test_machinepool_uses_correct_api_version(template):
+def test_machinepool_uses_detected_api_version(template):
     text = template.read_text()
-    has_machinepool = "kind: MachinePool" in text or "kind:  MachinePool" in text
-    if not has_machinepool:
+    if "kind: MachinePool" not in text and "kind:  MachinePool" not in text:
         return
-    is_422_or_later = "/4.22/" in str(template) or "/4.23/" in str(template)
-    if is_422_or_later:
-        for line in text.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("apiVersion:") and "cluster.x-k8s.io" in stripped:
-                idx = text.splitlines().index(line)
-                next_lines = text.splitlines()[idx + 1:idx + 3]
-                if any("kind: MachinePool" in nl or "kind:  MachinePool" in nl for nl in next_lines):
-                    assert "capi_core_api_version" in stripped, \
-                        f"{template.name}: MachinePool apiVersion should use capi_core_api_version variable, got: {stripped}"
-    else:
-        pattern = r'apiVersion:\s*(cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*MachinePool'
-        matches = re.findall(pattern, text)
-        for api_version in matches:
-            assert api_version == "cluster.x-k8s.io/v1beta1", \
-                f"{template.name}: MachinePool should use v1beta1, got {api_version}"
+    assert (
+        "apiVersion: cluster.x-k8s.io/{{ _capi_version }}" in text
+    ), f"{template.name}: MachinePool apiVersion should use _capi_version"
 
 
 # ================================================================
 # API Version: ROSAMachinePool uses v1beta2
 # ================================================================
 
+
 @pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
 def test_rosamachinepool_uses_v1beta2(template):
     text = template.read_text()
-    pattern = r'apiVersion:\s*(infrastructure\.cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*ROSAMachinePool'
+    pattern = r"apiVersion:\s*(infrastructure\.cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*ROSAMachinePool"
     matches = re.findall(pattern, text)
     for api_version in matches:
-        assert api_version == "infrastructure.cluster.x-k8s.io/v1beta2", \
-            f"{template.name}: ROSAMachinePool should use v1beta2, got {api_version}"
+        assert (
+            api_version == "infrastructure.cluster.x-k8s.io/v1beta2"
+        ), f"{template.name}: ROSAMachinePool should use v1beta2, got {api_version}"
 
 
 @pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
 def test_rosacontrolplane_uses_v1beta2(template):
     text = template.read_text()
-    pattern = r'apiVersion:\s*(controlplane\.cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*ROSAControlPlane'
+    pattern = r"apiVersion:\s*(controlplane\.cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*ROSAControlPlane"
     matches = re.findall(pattern, text)
     for api_version in matches:
-        assert api_version == "controlplane.cluster.x-k8s.io/v1beta2", \
-            f"{template.name}: ROSAControlPlane should use v1beta2, got {api_version}"
+        assert (
+            api_version == "controlplane.cluster.x-k8s.io/v1beta2"
+        ), f"{template.name}: ROSAControlPlane should use v1beta2, got {api_version}"
 
 
 @pytest.mark.parametrize("template", ALL_J2_TEMPLATES, ids=_template_id)
 def test_rosacluster_uses_v1beta2(template):
     text = template.read_text()
-    pattern = r'apiVersion:\s*(infrastructure\.cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*ROSACluster\b'
+    pattern = r"apiVersion:\s*(infrastructure\.cluster\.x-k8s\.io/v\w+)\s*\nkind:\s*ROSACluster\b"
     matches = re.findall(pattern, text)
     for api_version in matches:
-        assert api_version == "infrastructure.cluster.x-k8s.io/v1beta2", \
-            f"{template.name}: ROSACluster should use v1beta2, got {api_version}"
+        assert (
+            api_version == "infrastructure.cluster.x-k8s.io/v1beta2"
+        ), f"{template.name}: ROSACluster should use v1beta2, got {api_version}"

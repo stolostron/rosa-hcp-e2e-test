@@ -391,9 +391,11 @@ Each feature has detailed documentation in [`docs/features/`](docs/features/):
 | Security Groups | [security-groups.md](docs/features/security-groups.md) |
 | Spot Market Options | [spot-market-options.md](docs/features/spot-market-options.md) |
 
-## Version-Specific Templates
+## Shared and Version-Specific Templates
 
-The framework supports version-specific cluster templates under `templates/versions/`:
+Shared bases live under `templates/common/`. A version directory is used only
+when a version genuinely needs a different template; the resolver falls back to
+the common base otherwise.
 
 ```
 templates/
@@ -411,30 +413,8 @@ templates/
 │   │   └── features/
 │   │       ├── rosa-network-config.yaml.j2
 │   │       └── rosa-role-config.yaml.j2
-│   ├── 4.20/
-│   │   ├── cluster-configs/rosa-control-plane.yaml.j2
-│   │   └── features/
-│   │       ├── rosa-combined-automation.yaml.j2
-│   │       ├── rosa-controlplane-only.yaml.j2
-│   │       ├── rosa-network-config.yaml.j2
-│   │       └── rosa-role-config.yaml.j2
-│   ├── 4.21/features/
-│   │   ├── rosa-combined-automation.yaml.j2
-│   │   ├── rosa-controlplane-only.yaml.j2
-│   │   ├── rosa-network-config.yaml.j2
-│   │   └── rosa-role-config.yaml.j2
-│   ├── 4.22/features/
-│   │   ├── rosa-combined-automation.yaml.j2
-│   │   ├── rosa-controlplane-only.yaml.j2
-│   │   ├── rosa-network-config.yaml.j2
-│   │   └── rosa-role-config.yaml.j2
-│   └── 5.0/features/
-│       ├── rosa-combined-automation.yaml.j2
-│       ├── rosa-controlplane-only.yaml.j2
-│       ├── rosa-network-config.yaml.j2
-│       ├── rosa-no-cni-cluster.yaml.j2
-│       ├── rosa-private-cluster.yaml.j2
-│       └── rosa-role-config.yaml.j2
+│   └── 4.20/
+│       └── cluster-configs/rosa-control-plane.yaml.j2
 ├── schemas/
 │   ├── feature-registry.yml
 │   └── version-compatibility.yml
@@ -772,7 +752,7 @@ outline:
 | Layer | Files |
 |---|---|
 | Registry | `templates/schemas/feature-registry.yml` (`var_map`, `cli_aliases`, `cli_features`, the feature entry) and `templates/schemas/version-compatibility.yml` |
-| Templates | `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` under `templates/versions/4.22/features/`, then copied byte-for-byte to `5.0/` |
+| Templates | Shared `rosa-controlplane.yaml.j2`, `rosa-network-config.yaml.j2`, and `rosa-role-config.yaml.j2` under `templates/common/`; version directories hold only genuine exceptions |
 | Verification | registry `k8s_field` (builds `crd_field_map`), a `CHECK:` block in `playbooks/verify_feature_flags.yml`, and `tasks/features/verify_<id>.yml` |
 | Docs and tests | `docs/features/<feature>.md`, both README tables above, and a `TestMyFeature` class in `tests/test_feature_manager.py` |
 

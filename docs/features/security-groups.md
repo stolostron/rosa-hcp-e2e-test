@@ -75,9 +75,7 @@ Checked by `tasks/features/verify_security_groups.yml`:
 | `tasks/delete_security_group.yml` | Deletes SG with ENI retry logic |
 | `tasks/provision_rosa_hcp_with_automation.yml` | Orchestrator, Step 2.5 trigger |
 | `tasks/delete_rosa_hcp_resources.yml` | Orchestrator, SG cleanup before VPC |
-| `templates/versions/4.22/features/rosa-controlplane-only.yaml.j2` | Template (SG on ROSAMachinePool) |
-| `templates/versions/4.22/features/rosa-combined-automation.yaml.j2` | Template (SG on ROSAMachinePool) |
-| `templates/versions/4.21/features/rosa-controlplane-only.yaml.j2` | Template (SG on ROSAMachinePool) |
+| `templates/common/rosa-controlplane.yaml.j2` | Template (SG on ROSAMachinePool) |
 | `templates/schemas/feature-registry.yml` | Feature definition |
 | `feature_manager.py` | Sets `feature_security_groups_enabled` for list-type features |
 

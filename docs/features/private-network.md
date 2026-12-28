@@ -116,11 +116,7 @@ Checked by `tasks/features/verify_private_network.yml`:
 |------|---------|
 | `tasks/extract_private_subnets.yml` | Extracts private subnets from ROSANetwork or user input |
 | `tasks/provision_rosa_hcp_with_automation.yml` | Orchestrator, Step 2.5 trigger |
-| `templates/versions/4.22/features/rosa-controlplane-only.yaml.j2` | Template (subnets on ROSAControlPlane) |
-| `templates/versions/4.22/features/rosa-combined-automation.yaml.j2` | Template (subnets on ROSAControlPlane) |
-| `templates/versions/4.21/features/rosa-controlplane-only.yaml.j2` | Template (subnets on ROSAControlPlane) |
-| `templates/versions/4.20/features/rosa-controlplane-only.yaml.j2` | Template (subnets on ROSAControlPlane) |
-| `templates/versions/4.20/features/rosa-combined-automation.yaml.j2` | Template (subnets on ROSAControlPlane) |
+| `templates/common/rosa-controlplane.yaml.j2` | Template (subnets on ROSAControlPlane) |
 
 ## Test Coverage
 

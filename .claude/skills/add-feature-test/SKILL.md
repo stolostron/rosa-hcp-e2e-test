@@ -110,11 +110,11 @@ A feature flows through four layers. A complete feature test touches all four.
      emit extra_vars →       var_map: my_feature → my_ansible_var  (+ requested_features=my_feature,...)
       │                      (feature_manager.py does all of this)
       ▼
-  ② TEMPLATE                 templates/versions/<ver>/features/rosa-controlplane-only.yaml.j2
+  ② TEMPLATE                 templates/common/rosa-controlplane.yaml.j2
      render manifest →       {% if my_ansible_var is defined and my_ansible_var | bool %}
                                myCrdField: ...
                              {% endif %}
-                             …and the same block in rosa-combined-automation.yaml.j2
+                             (network/role features use their own common bases)
       │
       ▼
   ③ PROVISION                playbooks/create_rosa_hcp_cluster.yml  (suite 20) — applies the manifest
@@ -203,55 +203,26 @@ Supported versions are `4.18`–`4.22` and `5.0`; the default
 > with no template conditional, or has its own verification playbook, this step is
 > different — read `references/variants.md` before editing anything.
 
-The seam is two templates per version directory:
+The seam is the shared control-plane base:
 
-- `templates/versions/<ver>/features/rosa-controlplane-only.yaml.j2`
-- `templates/versions/<ver>/features/rosa-combined-automation.yaml.j2`
+- `templates/common/rosa-controlplane.yaml.j2`
 
-They exist for **4.20, 4.21, 4.22 and 5.0 only**. `4.18` has legacy
-cluster-config and role templates; `4.19` also has a network template. They are
-not part of this seam — do not add a conditional there.
+Every supported version resolves this base unless it has a genuine
+version-specific override. Edit the base once; do not copy it into a version
+directory. Network and role features use their own common bases
+(`rosa-network-config.yaml.j2`, `rosa-role-config.yaml.j2`).
 
-**Not every version directory is wired, and you should not wire the stale ones on
-your way past.** Only 4.22 and 5.0 carry the full set of feature conditionals; 4.21
-has them in `rosa-controlplane-only` but not in `rosa-combined-automation`, and 4.20
-has almost none. The render tests parametrize over exactly that reality:
+The control-plane base is multi-document: `ManagedCluster`, `Cluster`,
+`ROSACluster`, `ROSAControlPlane`, `MachinePool`, `ROSAMachinePool`, in that order.
+A machine-pool field belongs in the **last** document, not in the
+`ROSAControlPlane` one.
 
-| Version | `rosa-controlplane-only` | `rosa-combined-automation` |
-|---|---|---|
-| 4.22 / 5.0 | fully wired — **edit here** | fully wired — **edit here** |
-| 4.21 | partially wired | not wired |
-| 4.20 | barely wired | not wired |
-
-So the default is: **edit `4.22`, copy to `5.0`, stop.**
-
-**The version gate and the templates must agree, and nothing enforces that for you.**
-`min_version` controls which versions `validate_features()` *accepts*; the templates
-control which versions actually *render* the field. Set `min_version: "4.20"` without
-wiring 4.20 and the CLI cheerfully accepts `-e openshift_version=4.20`, the manifest
-comes out without your field, and the feature silently does nothing — the exact
-failure this seam exists to prevent, arriving 40 minutes later as a verification
-WARN. So:
-
-> **`min_version` must not be lower than the oldest version you wired.** Either wire
-> every version the gate admits, or raise `min_version` to the oldest wired one.
-> With the default edit-4.22-and-stop path that means `min_version: "4.22"`.
-
-Touch `4.21`/`4.20` only if the feature genuinely has to run there — and if you do,
-wire **both** templates for those versions and add the matching
-`(version, template_name)` pairs to your render test, because nothing else will
-cover them.
-
-Both templates are multi-document: `ManagedCluster`, `Cluster`, `ROSACluster`,
-`ROSAControlPlane`, `MachinePool`, `ROSAMachinePool`, in that order. A machine-pool
-field belongs in the **last** document, not in the `ROSAControlPlane` one.
-
-> **5.0 shares 4.22's templates byte for byte.**
-> `tests/test_feature_manager.py::TestVersionTemplateParity::test_50_templates_match_422`
-> compares the directories with `filecmp`, and allows exactly two 5.0-only files
-> (`rosa-private-cluster.yaml.j2`, `rosa-no-cni-cluster.yaml.j2`, used by suites 22
-> and 23) listed in its `VERSION_SPECIFIC` set. After editing `4.22`, copy the file
-> to `5.0` (`cp templates/versions/4.22/features/X.j2 templates/versions/5.0/features/X.j2`).
+**The version gate and the template must agree.** `min_version` controls which
+versions `validate_features()` *accepts*; the base controls which fields actually
+render. Because one base serves every supported version, a field added there is
+available to every version the gate admits. Set `min_version` to the oldest
+version where the feature is valid, and verify the field renders for that
+version.
 
 Place the block where it belongs structurally in the `spec:` (tags near tags,
 network near network, machine-pool fields on the `ROSAMachinePool` document) and
@@ -439,8 +410,8 @@ AWS money. Report that the dry validation passed and let the user decide.
 - [ ] `dependencies` / `required_vars` / `required_vars_any_of` / `mutual_exclusions` declared if applicable
 - [ ] `feature_availability` entry in `version-compatibility.yml`; no duplicate `min_version:` in the registry
 - [ ] Group and scenario `description:` updated if the feature joined one
-- [ ] Template conditional in `rosa-controlplane-only.yaml.j2` **and** `rosa-combined-automation.yaml.j2` for `4.22` (and any older version dir you deliberately wired — see Step 3)
-- [ ] `5.0` templates byte-identical to `4.22`
+- [ ] Template conditional in the shared `templates/common/rosa-controlplane.yaml.j2` base (or the relevant network/role base)
+- [ ] Render tests cover every supported version and CAPI API version
 - [ ] Registry `k8s_field` is the exact field the check reads; `CHECK:` include added, guarded by `requested_features_list` and `crd_unsupported_features`
 - [ ] `tasks/features/verify_<id>.yml` written with block/rescue, input pre-check, CRD + OCM layers, PASS/FAIL messages, `record_feature_result.yml` with `status: passed` as the last block task
 - [ ] Added to `aws_dependent_features` if it uses boto3, and appends to `aws_lookup_failed_features` wherever it tolerates a failed lookup
